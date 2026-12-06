@@ -40,13 +40,13 @@ wss.on("connection", (socket) => {
 
     if (command === "subscribe") {
       subscribed = true;
-      socket.send("You subscribed!");
+      socket.send("(You're subscribed!)");
       return;
     }
 
     if (command === "unsubscribe") {
       subscribed = false;
-      socket.send("You're unsubscribed!");
+      socket.send("(You're unsubscribed!)");
       return;
     }
 
