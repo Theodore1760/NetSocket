@@ -6,14 +6,10 @@ const PORT = process.env.PORT || 10000;
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, {
-    "Content-Type": "application/json"
+    "Content-Type": "text/plain"
   });
 
-  res.end(JSON.stringify({
-    name: "NetSocket",
-    status: "online",
-    mode: "echo"
-  }));
+  res.end("NetSocket Echo Server Online");
 });
 
 const wss = new WebSocket.Server({
@@ -24,40 +20,17 @@ const wss = new WebSocket.Server({
 wss.on("connection", (socket) => {
   console.log("Client connected");
 
-  let subscribed = false;
-
+  // Welcome message
   socket.send("Welcome to NetSocket!");
 
-  socket.on("message", (message, isBinary) => {
-
-    if (isBinary) {
-      socket.send(message, { binary: true });
-      return;
-    }
-
-    const text = message.toString("utf8").trim();
-    const command = text.toLowerCase();
-
-    if (command === "subscribe") {
-      subscribed = true;
-      socket.send("(You're subscribed!)");
-      return;
-    }
-
-    if (command === "unsubscribe") {
-      subscribed = false;
-      socket.send("(You're unsubscribed!)");
-      return;
-    }
-
-    socket.send(message);
+  // Echo every received message
+  socket.on("message", (data, isBinary) => {
+    socket.send(data, { binary: isBinary });
   });
 
   socket.on("close", () => {
     console.log("Client disconnected");
   });
-
-  socket.on("error", console.error);
 });
 
 server.listen(PORT, "0.0.0.0", () => {
