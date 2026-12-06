@@ -2,14 +2,18 @@
 const http = require("http");
 const WebSocket = require("ws");
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 10000;
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, {
-    "Content-Type": "text/plain"
+    "Content-Type": "application/json"
   });
 
-  res.end("NetSocket Echo Server Online");
+  res.end(JSON.stringify({
+    name: "NetSocket",
+    status: "online",
+    mode: "echo"
+  }));
 });
 
 const wss = new WebSocket.Server({
@@ -18,29 +22,31 @@ const wss = new WebSocket.Server({
 });
 
 wss.on("connection", (socket) => {
+  console.log("Client connected");
 
-  // Welcome message
+  // Send welcome message
   socket.send("Welcome to NetSocket!");
 
-  // Echo received messages
+  // Echo messages back
   socket.on("message", (message, isBinary) => {
-
-    if (isBinary) {
-      socket.send(message, { binary: true });
-    } else {
-      socket.send(message.toString("utf8"));
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(message, { binary: isBinary });
     }
-
   });
-
-  console.log("NetSocket client connected");
 
   socket.on("close", () => {
     console.log("Client disconnected");
   });
 
+  socket.on("error", (error) => {
+    console.error("WebSocket error:", error);
+  });
 });
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log("NetSocket running on port " + PORT);
+});
+
+server.on("error", (error) => {
+  console.error("Server error:", error);
 });
