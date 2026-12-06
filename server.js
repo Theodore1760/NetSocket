@@ -12,7 +12,9 @@ const server = http.createServer((req, res) => {
     "Cache-Control": "no-store"
   });
 
-  res.end("NetSocket WebSocket Server Online");
+  res.end(
+    "Welcome to NetSocket WebSocket Server!"
+  );
 });
 
 const wss = new WebSocket.Server({
@@ -27,6 +29,7 @@ let totalMessages = 0;
 let totalBytesReceived = 0;
 let totalBytesSent = 0;
 
+// New WebSocket connection
 wss.on("connection", (ws, request) => {
   totalConnections++;
 
@@ -35,22 +38,29 @@ wss.on("connection", (ws, request) => {
   console.log("NetSocket: Client connected");
   console.log("Remote address:", request.socket.remoteAddress);
 
+  // Welcome message
+  ws.send(
+    "Welcome to NetSocket! You are now connected to the official NetSocket WebSocket server."
+  );
+
+  // Pong response
   ws.on("pong", () => {
     ws.isAlive = true;
   });
 
+  // Receive messages
   ws.on("message", (data, isBinary) => {
     totalMessages++;
     totalBytesReceived += data.length;
 
     console.log(
-      "Received:",
+      "NetSocket received:",
       data.length,
       "bytes",
       isBinary ? "(binary)" : "(text)"
     );
 
-    // Standard echo: return exactly what was received.
+    // Echo received message back
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(data, {
         binary: isBinary
@@ -65,10 +75,12 @@ wss.on("connection", (ws, request) => {
     }
   });
 
+  // Connection errors
   ws.on("error", (error) => {
     console.error("Client error:", error.message);
   });
 
+  // Disconnection
   ws.on("close", (code, reason) => {
     console.log(
       "NetSocket: Client disconnected",
@@ -91,11 +103,7 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 
-// Server status
-server.on("upgrade", () => {
-  console.log("NetSocket: WebSocket upgrade requested");
-});
-
+// Server errors
 server.on("error", (error) => {
   console.error("HTTP server error:", error.message);
 });
@@ -143,6 +151,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Text: Supported");
   console.log("Binary: Supported");
   console.log("Echo: Enabled");
+  console.log("Welcome message: Enabled");
   console.log("Heartbeat: Enabled");
   console.log("Multiple connections: Enabled");
   console.log("--------------------------------");
