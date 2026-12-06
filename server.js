@@ -1,6 +1,6 @@
 const express = require("express");
 const http = require("http");
-const WebSocket = require("ws");
+const WebSocket = require("wss");
 
 const app = express();
 const server = http.createServer(app);
@@ -15,8 +15,8 @@ app.get("/", (req, res) => {
   res.json({
     name: "NetSocket",
     status: "online",
-    modes: ["echo", "custom"],
-    paths: ["/ws", "/echo", "/custom"]
+    modes: ["echo",],
+    paths: ["/ws",]
   });
 });
 
@@ -33,7 +33,7 @@ server.on("upgrade", (request, socket, head) => {
     "http://localhost"
   ).pathname;
 
-  if (!["/ws", "/echo", "/custom"].includes(path)) {
+  if (!["/ws",].includes(path)) {
     socket.destroy();
     return;
   }
