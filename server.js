@@ -24,29 +24,42 @@ const wss = new WebSocket.Server({
 wss.on("connection", (socket) => {
   console.log("Client connected");
 
-  // Send welcome message
+  let subscribed = false;
+
   socket.send("Welcome to NetSocket!");
 
-  // Echo messages back
   socket.on("message", (message, isBinary) => {
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send(message, { binary: isBinary });
+
+    if (isBinary) {
+      socket.send(message, { binary: true });
+      return;
     }
+
+    const text = message.toString("utf8").trim();
+    const command = text.toLowerCase();
+
+    if (command === "subscribe") {
+      subscribed = true;
+      socket.send("You subscribed!");
+      return;
+    }
+
+    if (command === "unsubscribe") {
+      subscribed = false;
+      socket.send("You're unsubscribed!");
+      return;
+    }
+
+    socket.send(message);
   });
 
   socket.on("close", () => {
     console.log("Client disconnected");
   });
 
-  socket.on("error", (error) => {
-    console.error("WebSocket error:", error);
-  });
+  socket.on("error", console.error);
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log("NetSocket running on port " + PORT);
-});
-
-server.on("error", (error) => {
-  console.error("Server error:", error);
+  console.log("NetSocket is running on port " + PORT);
 });
