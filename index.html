@@ -1,0 +1,183 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetSocket</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 25px;
+  background: #080f1c;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  width: 100%;
+  max-width: 700px;
+  padding: 55px 40px;
+  background: #111d30;
+  border: 1px solid #30435f;
+  border-radius: 22px;
+  text-align: center;
+  box-shadow: 0 15px 50px #0008;
+}
+
+.logo {
+  font-size: 55px;
+  font-weight: bold;
+  color: #55aaff;
+  margin-bottom: 30px;
+}
+
+h1 {
+  font-size: 32px;
+  margin-bottom: 20px;
+}
+
+p {
+  font-size: 17px;
+  line-height: 1.8;
+  color: #c1cddd;
+}
+
+.test-box {
+  margin-top: 40px;
+  padding: 32px 25px;
+  background: #080f1c;
+  border: 1px solid #30435f;
+  border-radius: 16px;
+}
+
+.test-title {
+  font-size: 30px;
+  font-weight: bold;
+  color: #55aaff;
+  margin-bottom: 22px;
+}
+
+.label {
+  color: #63b5ff;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.url {
+  margin-top: 18px;
+  color: white;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.example {
+  margin-top: 22px;
+  font-size: 17px;
+}
+
+button {
+  width: 100%;
+  padding: 17px;
+  margin-top: 25px;
+  border: none;
+  border-radius: 10px;
+  background: #1685ed;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #086bc7;
+}
+
+#message {
+  color: #65dba0;
+  margin-top: 14px;
+  font-size: 14px;
+  min-height: 18px;
+}
+
+.footer {
+  margin-top: 35px;
+  color: #8294aa;
+  font-size: 14px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+  <div class="logo">NetSocket</div>
+
+  <h1>Welcome to NetSocket!</h1>
+
+  <p>
+    This is the official WebSocket for NetSocket.
+    Thank you for coming to this page!
+  </p>
+
+  <p>
+    If you want to send a test, that sounds
+    wonderful. Thank you!
+  </p>
+
+  <div class="test-box">
+
+    <div class="test-title">Only for testing</div>
+
+    <div class="label">WebSocket URL</div>
+
+    <div class="url" id="server">
+      wss://netsocket-5fyv.onrender.com/
+    </div>
+
+    <p class="example">
+      Or you can use it for example testing!
+    </p>
+
+    <button onclick="copyServer()">
+      Copy WebSocket URL
+    </button>
+
+    <div id="message"></div>
+
+  </div>
+
+  <div class="footer">
+    Official NetSocket Server
+  </div>
+
+</div>
+
+<script>
+function copyServer() {
+  const url = document.getElementById("server")
+    .textContent.trim();
+
+  navigator.clipboard.writeText(url)
+    .then(() => {
+      document.getElementById("message").textContent =
+        "WebSocket URL copied!";
+    })
+    .catch(() => {
+      document.getElementById("message").textContent =
+        "Please copy the URL manually.";
+    });
+}
+</script>
+
+</body>
+</html>
