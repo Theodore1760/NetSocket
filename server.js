@@ -1,15 +1,20 @@
 
 const http = require("http");
 const WebSocket = require("ws");
+const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
+const clients = new Map();
+
 const server = http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/plain" });
-  res.end("NetSocket Messaging Server Online!");
+  res.end("NetSocket WSS Server is online!");
 });
 
-const wss = new WebSocket.Server({ server });
-const users = new Map();
+const wss = new WebSocket.Server({
+  server,
+  maxPayload: 16 * 1024
+});
 
 function send(ws, data) {
   if (ws.readyState === WebSocket.OPEN) {
@@ -18,133 +23,133 @@ function send(ws, data) {
 }
 
 function broadcast(data) {
-  for (const client of wss.clients) {
-    send(client, data);
+  for (const client of clients.values()) {
+    send(client.ws, data);
   }
 }
 
-function getOnlineUsers() {
-  return [...users.keys()];
+function sendUserList() {
+  broadcast({
+    type: "users",
+    users: [...clients.values()].map(c => ({
+      id: c.id,
+      name: c.name
+    }))
+  });
 }
 
-wss.on("connection", (ws) => {
-  let username = null;
+function cleanText(value, max = 2000) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text.length > 0 && text.length <= max ? text : null;
+}
+
+wss.on("connection", ws => {
+  const id = crypto.randomUUID();
+
+  const client = {
+    id,
+    name: "Guest",
+    ws
+  };
+
+  clients.set(id, client);
 
   send(ws, {
-    type: "WELCOME",
-    message: "Welcome to NetSocket!"
+    type: "connected",
+    id,
+    message: "Connected to NetSocket!"
   });
 
-  ws.on("message", (raw) => {
+  sendUserList();
+
+  ws.on("message", raw => {
     let data;
 
     try {
       data = JSON.parse(raw.toString());
     } catch {
-      return send(ws, {
-        type: "ERROR",
-        message: "Invalid JSON"
-      });
+      return send(ws, { type: "error", message: "Invalid JSON" });
     }
 
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return send(ws, { type: "ERROR", message: "Invalid data" });
+    if (!data || typeof data.type !== "string") {
+      return send(ws, { type: "error", message: "Missing message type" });
     }
 
-    if (data.type === "JOIN") {
-      if (username) {
-        return send(ws, { type: "ERROR", message: "Already joined" });
-      }
+    if (data.type === "join") {
+      const name = cleanText(data.name, 24);
+      if (!name) return send(ws, { type: "error", message: "Invalid name" });
 
-      const name = String(data.username || "").trim();
-
-      if (!/^[a-zA-Z0-9_]{3,20}$/.test(name)) {
-        return send(ws, { type: "ERROR", message: "Invalid username" });
-      }
-
-      if (users.has(name)) {
-        return send(ws, { type: "ERROR", message: "Username taken" });
-      }
-
-      username = name;
-      users.set(username, ws);
-
-      send(ws, { type: "JOINED", username });
-      broadcast({ type: "ONLINE", users: getOnlineUsers() });
+      client.name = name;
+      send(ws, { type: "joined", id, name });
+      sendUserList();
       return;
     }
 
-    if (!username) {
-      return send(ws, { type: "ERROR", message: "Join first" });
-    }
-
-    if (data.type === "ECHO") {
-      return send(ws, {
-        type: "ECHO",
-        message: data.message ?? ""
-      });
-    }
-
-    if (data.type === "ONLINE") {
-      return send(ws, {
-        type: "ONLINE",
-        users: getOnlineUsers()
-      });
-    }
-
-    if (data.type === "BROADCAST") {
-      const message = String(data.message || "").trim();
-
-      if (!message || message.length > 2000) {
-        return send(ws, { type: "ERROR", message: "Invalid message" });
-      }
+    if (data.type === "public") {
+      const text = cleanText(data.text);
+      if (!text) return send(ws, { type: "error", message: "Invalid message" });
 
       broadcast({
-        type: "MESSAGE",
-        from: username,
-        message
+        type: "public",
+        from: id,
+        name: client.name,
+        text,
+        timestamp: Date.now()
       });
       return;
     }
 
-    if (data.type === "PRIVATE") {
-      const recipient = String(data.to || "").trim();
-      const message = String(data.message || "").trim();
-      const target = users.get(recipient);
+    if (data.type === "private") {
+      const text = cleanText(data.text);
+      const recipient = clients.get(data.to);
 
-      if (!message || message.length > 2000) {
-        return send(ws, { type: "ERROR", message: "Invalid message" });
+      if (!text || !recipient) {
+        return send(ws, { type: "error", message: "Invalid recipient or message" });
       }
 
-      if (!target || target.readyState !== WebSocket.OPEN) {
-        return send(ws, { type: "ERROR", message: "User is offline" });
-      }
+      const message = {
+        type: "private",
+        from: id,
+        fromName: client.name,
+        to: recipient.id,
+        text,
+        timestamp: Date.now()
+      };
 
-      send(target, {
-        type: "PRIVATE",
-        from: username,
-        message
+      send(recipient.ws, message);
+      send(ws, {
+        type: "private_sent",
+        to: recipient.id,
+        text,
+        timestamp: message.timestamp
       });
+      return;
+    }
+
+    if (data.type === "test") {
+      const text = cleanText(data.text);
+      if (!text) return send(ws, { type: "error", message: "Invalid test message" });
 
       send(ws, {
-        type: "SENT",
-        to: recipient,
-        message
+        type: "test_result",
+        success: true,
+        original: text,
+        echoed: text,
+        timestamp: Date.now()
       });
       return;
     }
 
-    send(ws, { type: "ERROR", message: "Unknown command" });
+    send(ws, { type: "error", message: "Unknown message type" });
   });
 
   ws.on("close", () => {
-    if (username && users.get(username) === ws) {
-      users.delete(username);
-      broadcast({ type: "ONLINE", users: getOnlineUsers() });
-    }
+    clients.delete(id);
+    sendUserList();
   });
 
-  ws.on("error", (error) => {
+  ws.on("error", error => {
     console.error("WebSocket error:", error.message);
   });
 });
