@@ -12,9 +12,7 @@ const server = http.createServer((req, res) => {
     "Cache-Control": "no-store"
   });
 
-  res.end(
-    "Welcome to NetSocket WebSocket Server!"
-  );
+  res.end("Welcome to NetSocket WebSocket Server!");
 });
 
 const wss = new WebSocket.Server({
@@ -29,68 +27,78 @@ let totalMessages = 0;
 let totalBytesReceived = 0;
 let totalBytesSent = 0;
 
-// New WebSocket connection
+// CONNECTION
 wss.on("connection", (ws, request) => {
   totalConnections++;
-
   ws.isAlive = true;
 
   console.log("NetSocket: Client connected");
-  console.log("Remote address:", request.socket.remoteAddress);
 
-  // Welcome message
+  // WELCOME MESSAGE
   ws.send(
     "Welcome to NetSocket! You are now connected to the official NetSocket WebSocket server."
   );
 
-  // Pong response
+  // PONG
   ws.on("pong", () => {
     ws.isAlive = true;
   });
 
-  // Receive messages
+  // MESSAGE RECEIVING AND ECHO
   ws.on("message", (data, isBinary) => {
     totalMessages++;
     totalBytesReceived += data.length;
 
     console.log(
-      "NetSocket received:",
+      "Received:",
       data.length,
       "bytes",
-      isBinary ? "(binary)" : "(text)"
+      isBinary ? "BINARY" : "TEXT"
     );
 
-    // Echo received message back
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(data, {
-        binary: isBinary
-      }, (error) => {
-        if (error) {
-          console.error("Send error:", error.message);
-          return;
-        }
-
-        totalBytesSent += data.length;
-      });
+    if (ws.readyState !== WebSocket.OPEN) {
+      return;
     }
+
+    // Preserve the exact received bytes and frame type.
+    const response = Buffer.from(data);
+
+    ws.send(response, {
+      binary: isBinary,
+      compress: false
+    }, (error) => {
+      if (error) {
+        console.error("Echo error:", error.message);
+        return;
+      }
+
+      totalBytesSent += response.length;
+
+      console.log(
+        "Echo sent:",
+        response.length,
+        "bytes",
+        isBinary ? "BINARY" : "TEXT"
+      );
+    });
   });
 
-  // Connection errors
+  // ERRORS
   ws.on("error", (error) => {
-    console.error("Client error:", error.message);
+    console.error("WebSocket error:", error.message);
   });
 
-  // Disconnection
+  // DISCONNECTION
   ws.on("close", (code, reason) => {
     console.log(
-      "NetSocket: Client disconnected",
+      "Client disconnected:",
       code,
       reason.toString()
     );
   });
 });
 
-// Heartbeat monitoring
+// HEARTBEAT
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) {
@@ -103,18 +111,18 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 
-// Server errors
+// SERVER ERRORS
 server.on("error", (error) => {
-  console.error("HTTP server error:", error.message);
+  console.error("HTTP error:", error.message);
 });
 
 wss.on("error", (error) => {
   console.error("WebSocket server error:", error.message);
 });
 
-// Graceful shutdown
+// SHUTDOWN
 function shutdown() {
-  console.log("NetSocket shutting down...");
+  console.log("NetSocket shutting down");
 
   clearInterval(heartbeat);
 
@@ -123,9 +131,7 @@ function shutdown() {
   }
 
   wss.close(() => {
-    server.close(() => {
-      process.exit(0);
-    });
+    server.close(() => process.exit(0));
   });
 
   setTimeout(() => {
@@ -140,19 +146,19 @@ function shutdown() {
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
-// Start server
+// START
 server.listen(PORT, "0.0.0.0", () => {
   console.log("--------------------------------");
   console.log("       NetSocket Server");
   console.log("--------------------------------");
   console.log("Status: Online");
-  console.log("Port:", PORT);
   console.log("Protocol: WebSocket");
-  console.log("Text: Supported");
-  console.log("Binary: Supported");
-  console.log("Echo: Enabled");
+  console.log("Text: Enabled");
+  console.log("Binary: Enabled");
+  console.log("Exact echo: Enabled");
   console.log("Welcome message: Enabled");
   console.log("Heartbeat: Enabled");
   console.log("Multiple connections: Enabled");
+  console.log("Maximum payload: 100 MB");
   console.log("--------------------------------");
 });
