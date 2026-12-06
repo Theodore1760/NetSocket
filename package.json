@@ -1,8 +1,8 @@
 
-
 {
   "name": "netsocket",
   "version": "1.0.0",
+  "description": "Official NetSocket WebSocket Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
