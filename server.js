@@ -83,16 +83,10 @@ wss.on("connection", (ws) => {
 
   ws.isAlive = true;
 
-  console.log("Client connected:", clientId);
+  console.log("Client connected");
 
-  // Welcome message WITHOUT client ID
-  sendJSON(ws, {
-    type: "welcome",
-    server: "NetSocket",
-    message: "Welcome to NetSocket!",
-    description: "You are successfully connected to the official NetSocket WebSocket server.",
-    status: "connected"
-  });
+  // Plain-text welcome message
+  ws.send("Welcome to NetSocket");
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
@@ -105,11 +99,8 @@ wss.on("connection", (ws) => {
 
     const message = data.toString();
 
-    // Text broadcast control commands
-    if (
-      message === "broadcast enable" ||
-      message.startsWith("broadcast enable ")
-    ) {
+    // Broadcast enable
+    if (message.startsWith("broadcast enable")) {
       const token = message.slice("broadcast enable".length).trim();
 
       if (!validAdminToken(token)) {
@@ -132,10 +123,8 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (
-      message === "broadcast disable" ||
-      message.startsWith("broadcast disable ")
-    ) {
+    // Broadcast disable
+    if (message.startsWith("broadcast disable")) {
       const token = message.slice("broadcast disable".length).trim();
 
       if (!validAdminToken(token)) {
@@ -166,7 +155,7 @@ wss.on("connection", (ws) => {
       request = null;
     }
 
-    // Public message
+    // Public messaging
     if (request && request.type === "broadcast") {
       if (!broadcastEnabled) {
         sendJSON(ws, {
@@ -186,7 +175,7 @@ wss.on("connection", (ws) => {
 
       sendToAll({
         type: "public_message",
-        from: clientId,
+        from: "NetSocket user",
         message: request.message
       });
 
@@ -216,7 +205,7 @@ wss.on("connection", (ws) => {
 
       sendJSON(recipient, {
         type: "private_message",
-        from: clientId,
+        from: "NetSocket user",
         message: request.message
       });
 
@@ -245,7 +234,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // Default echo: sender only
+    // Echo to sender only
     ws.send(data);
   });
 
@@ -257,7 +246,7 @@ wss.on("connection", (ws) => {
   // Disconnect detection
   ws.on("close", () => {
     clients.delete(clientId);
-    console.log("Client disconnected:", clientId);
+    console.log("Client disconnected");
   });
 
   // Error handling
