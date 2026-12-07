@@ -75,10 +75,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  sendJSON(ws, {
-    type: "welcome",
-    message: "Welcome to NetSocket. You are in private mode. Type public to broadcast or private to switch back."
-  });
+  ws.send("Welcome to NetSocket");
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
