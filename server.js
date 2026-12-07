@@ -6,8 +6,8 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
-// WebSocket frames are byte-based: represent one bit as a byte containing 0 or 1.
-const BINARY_TEST_PAYLOAD = Buffer.from([0]);
+// Binary echo messages are limited to exactly one byte (eight bits).
+const BINARY_PAYLOAD_BYTES = 1;
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -69,22 +69,17 @@ wss.on("connection", (ws) => {
 
   console.log("Client connected");
   ws.send("Welcome to NetSocket");
-  // Send a one-bit test value (0), represented by one byte.
-  ws.send(BINARY_TEST_PAYLOAD, { binary: true });
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      // Allow any number of binary messages, each encoding one bit as byte 0 or 1.
-      if (data.length !== 1 || (data[0] !== 0 && data[0] !== 1)) {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send("Binary messages must encode one bit as a single byte: 0 or 1.");
-        }
+      // Binary echo test is separate from text chat: accept one byte (0–255)
+      // and echo it only to the same connection. Send another frame to test again.
+      if (data.length !== BINARY_PAYLOAD_BYTES) {
         return;
       }
 
-      // Echo the bit only to the sender; binary data is never broadcast.
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data, { binary: true });
       }
@@ -118,8 +113,8 @@ wss.on("connection", (ws) => {
         type: "status",
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
-        binaryEnabled: true,
-        binaryBitValues: [0, 1],
+        binaryEchoEnabled: true,
+        binaryEchoBytesPerMessage: BINARY_PAYLOAD_BYTES,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -179,7 +174,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: One-bit values (0 or 1), represented as one-byte frames; unlimited frames, echoed privately");
+  console.log("Binary test: one-byte private echo per binary frame, separate from text chat");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
