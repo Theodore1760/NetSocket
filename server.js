@@ -3,7 +3,6 @@
 const http = require("http");
 const WebSocket = require("ws");
 const crypto = require("crypto");
-const { TextDecoder } = require("util");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
@@ -91,20 +90,11 @@ wss.on("connection", (ws) => {
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
-    // Text-like binary payloads (for example, browser Blobs) should be
-    // echoed as text so browser clients receive a string instead of a Blob.
-    if (isBinary) {
-      try {
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
-        ws.send(text);
-      } catch {
-        // Preserve arbitrary binary data when it is not valid UTF-8.
-        ws.send(data, { binary: true });
-      }
-      return;
-    }
-
-    const message = data.toString();
+    // Convert every message to UTF-8 text before processing or echoing.
+    // This prevents [object Blob] from being sent as a JavaScript Blob.
+    const message = Buffer.isBuffer(data)
+      ? data.toString("utf8")
+      : Buffer.from(data).toString("utf8");
 
     // Broadcast enable
     if (message.startsWith("broadcast enable")) {
@@ -241,8 +231,9 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // Echo to sender only
-    ws.send(data);
+    // Echo text back only to the sender.
+    // Do not use ws.send(data) here because data may be a Buffer or Blob.
+    ws.send(message);
   });
 
   // Ping/Pong
