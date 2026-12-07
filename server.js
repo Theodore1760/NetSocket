@@ -6,6 +6,7 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
+const USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,24}$/;
 
 const startTime = Date.now();
 
@@ -14,6 +15,8 @@ let totalMessages = 0;
 
 const clients = new Map();
 const clientModes = new Map();
+const clientNames = new Map();
+const awaitingUsername = new Set();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -44,22 +47,26 @@ function sendJSON(ws, data) {
   }
 }
 
-function sendPublicMessage(from, message) {
-  const payload = JSON.stringify({
-    type: "public_message",
-    from,
-    message
-  });
-
+function sendPublicMessage(message) {
   for (const client of clients.values()) {
     if (client.readyState === WebSocket.OPEN) {
-      client.send(payload);
+      client.send(message);
     }
   }
 }
 
+function usernameInUse(username, currentClientId) {
+  const normalized = username.toLowerCase();
+  for (const [clientId, name] of clientNames) {
+    if (clientId !== currentClientId && name.toLowerCase() === normalized) {
+      return true;
+    }
+  }
+  return false;
+}
+
 wss.on("connection", (ws) => {
-  const clientId = crypto.randomUUID();
+  let clientId = crypto.randomUUID();
 
   clients.set(clientId, ws);
   clientModes.set(clientId, "private");
@@ -85,9 +92,34 @@ wss.on("connection", (ws) => {
     const message = data.toString("utf8");
     const command = message.trim().toLowerCase();
 
-    if (command === "public") {
+    if (awaitingUsername.has(clientId)) {
+      const username = message.trim();
+      if (!USERNAME_PATTERN.test(username)) {
+        ws.send("Username must be 1–24 characters and contain only letters, numbers, underscores, or hyphens. Try again:");
+        return;
+      }
+
+      if (usernameInUse(username, clientId)) {
+        ws.send("That username is already in use. Please choose another:");
+        return;
+      }
+
+      const previousClientId = clientId;
+      clients.delete(previousClientId);
+      clientModes.delete(previousClientId);
+      clientNames.delete(previousClientId);
+      clientId = username;
+      clients.set(clientId, ws);
       clientModes.set(clientId, "public");
-      ws.send("Public mode enabled. Your text messages will be broadcast to everyone. Type private to stop broadcasting.");
+      clientNames.set(clientId, username);
+      awaitingUsername.delete(previousClientId);
+      ws.send(`Public mode enabled as ${username}. Your text messages will be broadcast to everyone. Type private to stop broadcasting.`);
+      return;
+    }
+
+    if (command === "public") {
+      awaitingUsername.add(clientId);
+      ws.send("Choose a username for public chat (1–24 letters, numbers, underscores, or hyphens):");
       return;
     }
 
@@ -120,7 +152,7 @@ wss.on("connection", (ws) => {
     }
 
     if (clientModes.get(clientId) === "public") {
-      sendPublicMessage(clientId, message);
+      sendPublicMessage(message);
       return;
     }
 
@@ -136,6 +168,8 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     clients.delete(clientId);
     clientModes.delete(clientId);
+    clientNames.delete(clientId);
+    awaitingUsername.delete(clientId);
     console.log("Client disconnected");
   });
 
@@ -171,7 +205,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
   console.log("Binary messaging: private echo to the sender only");
-  console.log("Modes: Private by default; type public to broadcast text");
+  console.log("Modes: Private by default; type public to choose a username and broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
