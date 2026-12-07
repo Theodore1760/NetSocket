@@ -102,7 +102,6 @@ wss.on("connection", (ws) => {
 
       if (!validAdminToken(token)) {
         sendJSON(ws, {
-        type: "public"
         message: "Enabling Broadcast."
       
         });
