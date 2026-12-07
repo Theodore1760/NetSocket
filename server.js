@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,24}$/;
-const USERNAME_RELEASE_DELAY = 60 * 60 * 1000;
+const USERNAME_IDLE_TIMEOUT = 60 * 60 * 1000;
 
 const startTime = Date.now();
 
@@ -49,10 +49,10 @@ function sendJSON(ws, data) {
   }
 }
 
-function sendPublicMessage(message) {
-  for (const client of clients.values()) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
+function broadcastPublicText(text) {
+  for (const [clientId, client] of clients) {
+    if (client.readyState === WebSocket.OPEN && clientModes.get(clientId) === "public") {
+      client.send(text);
     }
   }
 }
@@ -60,6 +60,36 @@ function sendPublicMessage(message) {
 function usernameInUse(username, currentClientId) {
   const reservation = usernameReservations.get(username.toLowerCase());
   return Boolean(reservation && reservation.clientId !== currentClientId);
+}
+
+function reserveUsername(username, clientId, ws) {
+  const usernameKey = username.toLowerCase();
+  const previous = usernameReservations.get(usernameKey);
+  if (previous && previous.timer) clearTimeout(previous.timer);
+
+  const reservation = { username, clientId, ws, timer: null };
+  usernameReservations.set(usernameKey, reservation);
+  refreshUsernameActivity(usernameKey, reservation);
+}
+
+function refreshUsernameActivity(usernameKey, reservation) {
+  if (reservation.timer) clearTimeout(reservation.timer);
+
+  reservation.timer = setTimeout(() => {
+    if (usernameReservations.get(usernameKey) !== reservation) return;
+
+    usernameReservations.delete(usernameKey);
+    clientNames.delete(reservation.clientId);
+    awaitingUsername.delete(reservation.clientId);
+
+    if (clients.get(reservation.clientId) === reservation.ws && reservation.ws.readyState === WebSocket.OPEN) {
+      clientModes.set(reservation.clientId, "private");
+      awaitingUsername.add(reservation.clientId);
+      reservation.ws.send("Your username became available after one hour without activity. Choose a username to rejoin public chat:");
+    }
+
+    broadcastPublicText(`[NetSocket] ${reservation.username} is now available.`);
+  }, USERNAME_IDLE_TIMEOUT);
 }
 
 wss.on("connection", (ws) => {
@@ -77,9 +107,7 @@ wss.on("connection", (ws) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary is completely separate from text chat.
-      // Echo every binary frame privately to only the sender.
-      // Do not broadcast or permit text/public-mode handling here.
+      // Binary is separate from text chat and is echoed only to its sender.
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data, { binary: true });
       }
@@ -105,23 +133,24 @@ wss.on("connection", (ws) => {
       clients.delete(previousClientId);
       clientModes.delete(previousClientId);
       clientNames.delete(previousClientId);
-      const usernameKey = username.toLowerCase();
-      const existingReservation = usernameReservations.get(usernameKey);
-      if (existingReservation && existingReservation.timer) {
-        clearTimeout(existingReservation.timer);
-      }
+      awaitingUsername.delete(previousClientId);
 
       clientId = username;
       clients.set(clientId, ws);
       clientModes.set(clientId, "public");
       clientNames.set(clientId, username);
-      usernameReservations.set(usernameKey, { username, clientId, timer: null });
-      awaitingUsername.delete(previousClientId);
-      ws.send(`Public mode enabled as ${username}. Your text messages will be broadcast to everyone. Type private to stop broadcasting.`);
+      reserveUsername(username, clientId, ws);
+      ws.send(`Public mode enabled as ${username}. Messages appear as ${username}: your message. Your username becomes available after one hour without activity.`);
+      broadcastPublicText(`[NetSocket] ${username} joined public chat.`);
       return;
     }
 
     if (command === "public") {
+      if (clientNames.has(clientId) && usernameReservations.has(clientNames.get(clientId).toLowerCase())) {
+        clientModes.set(clientId, "public");
+        ws.send(`Public mode enabled as ${clientNames.get(clientId)}.`);
+        return;
+      }
       awaitingUsername.add(clientId);
       ws.send("Choose a username for public chat (1–24 letters, numbers, underscores, or hyphens):");
       return;
@@ -155,8 +184,14 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (clientModes.get(clientId) === "public") {
-      sendPublicMessage(message);
+    const username = clientNames.get(clientId);
+    const reservation = username && usernameReservations.get(username.toLowerCase());
+    if (reservation && reservation.clientId === clientId) {
+      refreshUsernameActivity(username.toLowerCase(), reservation);
+    }
+
+    if (clientModes.get(clientId) === "public" && username) {
+      broadcastPublicText(`${username}: ${message}`);
       return;
     }
 
@@ -173,24 +208,7 @@ wss.on("connection", (ws) => {
     clients.delete(clientId);
     clientModes.delete(clientId);
     awaitingUsername.delete(clientId);
-
-    const username = clientNames.get(clientId);
-    if (username) {
-      const usernameKey = username.toLowerCase();
-      const reservation = usernameReservations.get(usernameKey);
-      if (reservation && reservation.clientId === clientId) {
-        reservation.timer = setTimeout(() => {
-          if (usernameReservations.get(usernameKey) === reservation) {
-            usernameReservations.delete(usernameKey);
-            clientNames.delete(clientId);
-            console.log(`Username ${username} is available again`);
-          }
-        }, USERNAME_RELEASE_DELAY);
-      }
-    } else {
-      clientNames.delete(clientId);
-    }
-
+    // Keep an assigned username reserved until its one-hour inactivity timer expires.
     console.log("Client disconnected");
   });
 
@@ -227,7 +245,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Text echo: Enabled");
   console.log("Binary messaging: private echo to the sender only");
   console.log("Modes: Private by default; type public to choose a username and broadcast text");
-  console.log("Public usernames become available one hour after disconnect");
+  console.log("Public usernames become available after one hour without activity");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
