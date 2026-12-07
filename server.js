@@ -71,11 +71,9 @@ wss.on("connection", (ws) => {
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
-    // Treat binary frames only as opaque bytes: do not decode, parse, or execute them.
-    // Echo the unchanged bytes only to the client that sent them.
     if (isBinary) {
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(data, { binary: true });
+        ws.send("Binary messages are disabled.");
       }
       return;
     }
@@ -120,7 +118,6 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // Private mode is the default: echo text only to its sender.
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(message);
     }
@@ -167,7 +164,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Echoed unchanged to sender; not decoded or executed");
+  console.log("Binary: Disabled");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
