@@ -1,217 +1,293 @@
+
 "use strict";
 
 const http = require("http");
 const WebSocket = require("ws");
+const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
-const MAX_PAYLOAD = 100 * 1024 * 1024;
+const MAX_PAYLOAD = 10 * 1024 * 1024;
+const ADMIN_TOKEN = process.env.BROADCAST_ADMIN_TOKEN;
+
+const startTime = Date.now();
+let totalConnections = 0;
+let totalMessages = 0;
+let broadcastEnabled = false;
+
+const clients = new Map();
 
 const server = http.createServer((req, res) => {
+  if (req.url === "/health") {
+    res.writeHead(200, {
+      "Content-Type": "application/json"
+    });
+
+    return res.end(JSON.stringify({
+      server: "NetSocket",
+      status: "online",
+      uptime: Math.floor((Date.now() - startTime) / 1000),
+      connectedClients: clients.size,
+      totalConnections,
+      totalMessages,
+      broadcastEnabled
+    }));
+  }
+
   res.writeHead(200, {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Cache-Control": "no-store"
+    "Content-Type": "text/plain; charset=utf-8"
   });
 
-  res.end("Welcome to NetSocket!");
+  res.end("NetSocket WebSocket Server Online");
 });
 
 const wss = new WebSocket.Server({
   server,
-  perMessageDeflate: false,
   maxPayload: MAX_PAYLOAD,
-  clientTracking: true
+  perMessageDeflate: false
 });
 
-let totalConnections = 0;
-let totalMessages = 0;
-let totalBytesReceived = 0;
-let totalBytesSent = 0;
-
-// SEND MESSAGE
-function sendMessage(ws, message, binary = false) {
-  if (ws.readyState !== WebSocket.OPEN) return;
-
-  const bytes = message.length;
-
-  ws.send(message, {
-    binary,
-    compress: false
-  }, (error) => {
-    if (error) {
-      console.error("Send error:", error.message);
-    } else {
-      totalBytesSent += bytes;
-    }
-  });
+function sendJSON(ws, data) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(data));
+  }
 }
 
-// PUBLIC BROADCAST
-function broadcast(sender, message) {
-  let recipients = 0;
-
-  for (const client of wss.clients) {
-    if (
-      client !== sender &&
-      client.readyState === WebSocket.OPEN
-    ) {
-      sendMessage(client, message);
-      recipients++;
-    }
+function validAdminToken(token) {
+  if (!ADMIN_TOKEN || typeof token !== "string") {
+    return false;
   }
 
-  console.log("Broadcast delivered to:", recipients);
+  const a = Buffer.from(token);
+  const b = Buffer.from(ADMIN_TOKEN);
+
+  return a.length === b.length &&
+    crypto.timingSafeEqual(a, b);
 }
 
-// CONNECTION
+function sendToAll(data) {
+  const message = JSON.stringify(data);
+
+  for (const client of clients.values()) {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(message);
+    }
+  }
+}
+
 wss.on("connection", (ws) => {
+  const clientId = crypto.randomUUID();
+
+  clients.set(clientId, ws);
   totalConnections++;
+
   ws.isAlive = true;
-  ws.username = "Anonymous";
 
-  console.log("NetSocket: Client connected");
+  console.log("Connected:", clientId);
 
-  sendMessage(ws, Buffer.from("Welcome to NetSocket!"));
+  sendJSON(ws, {
+    type: "connected",
+    message: "Welcome to NetSocket!",
+    clientId
+  });
 
-  // HEARTBEAT RESPONSE
+  ws.on("message", (data, isBinary) => {
+    totalMessages++;
+
+    // Echo binary messages to their sender
+    if (isBinary) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(data, { binary: true });
+      }
+      return;
+    }
+
+    const message = data.toString();
+
+    let request;
+
+    try {
+      request = JSON.parse(message);
+    } catch {
+      request = null;
+    }
+
+    // Broadcast control: admin only
+    if (request && request.type === "broadcast_control") {
+      if (!validAdminToken(request.token)) {
+        sendJSON(ws, {
+          type: "error",
+          message: "Unauthorized broadcast control."
+        });
+        return;
+      }
+
+      if (request.action === "enable") {
+        broadcastEnabled = true;
+
+        sendToAll({
+          type: "broadcast_status",
+          enabled: true,
+          message: "Public broadcasting enabled."
+        });
+
+        console.log("Public broadcasting ENABLED");
+        return;
+      }
+
+      if (request.action === "disable") {
+        broadcastEnabled = false;
+
+        sendToAll({
+          type: "broadcast_status",
+          enabled: false,
+          message: "Public broadcasting disabled."
+        });
+
+        console.log("Public broadcasting DISABLED");
+        return;
+      }
+
+      sendJSON(ws, {
+        type: "error",
+        message: "Unknown broadcast action."
+      });
+
+      return;
+    }
+
+    // Public broadcasting
+    if (request && request.type === "broadcast") {
+      if (!broadcastEnabled) {
+        sendJSON(ws, {
+          type: "error",
+          message: "Public broadcasting is currently disabled."
+        });
+        return;
+      }
+
+      if (typeof request.message !== "string") {
+        sendJSON(ws, {
+          type: "error",
+          message: "Broadcast message must be text."
+        });
+        return;
+      }
+
+      sendToAll({
+        type: "public_message",
+        from: clientId,
+        message: request.message
+      });
+
+      return;
+    }
+
+    // Private messaging
+    if (request && request.type === "private") {
+      const recipient = clients.get(request.to);
+
+      if (!recipient ||
+          recipient.readyState !== WebSocket.OPEN) {
+        sendJSON(ws, {
+          type: "error",
+          message: "Recipient not found or disconnected."
+        });
+        return;
+      }
+
+      if (typeof request.message !== "string") {
+        sendJSON(ws, {
+          type: "error",
+          message: "Private message must be text."
+        });
+        return;
+      }
+
+      sendJSON(recipient, {
+        type: "private_message",
+        from: clientId,
+        message: request.message
+      });
+
+      sendJSON(ws, {
+        type: "private_sent",
+        to: request.to,
+        message: "Private message delivered."
+      });
+
+      return;
+    }
+
+    // Server status
+    if (request && request.type === "status") {
+      sendJSON(ws, {
+        type: "status",
+        server: "NetSocket",
+        uptime: Math.floor(
+          (Date.now() - startTime) / 1000
+        ),
+        connectedClients: clients.size,
+        totalConnections,
+        totalMessages,
+        broadcastEnabled
+      });
+
+      return;
+    }
+
+    // Default echo: sender only
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(data);
+    }
+  });
+
   ws.on("pong", () => {
     ws.isAlive = true;
   });
 
-  // RECEIVE MESSAGES
-  ws.on("message", (data, isBinary) => {
-    totalMessages++;
-    totalBytesReceived += data.length;
-
-    console.log(
-      "Received:",
-      data.length,
-      "bytes",
-      isBinary ? "BINARY" : "TEXT"
-    );
-
-    if (ws.readyState !== WebSocket.OPEN) return;
-
-    // BINARY ECHO TEST
-    if (isBinary) {
-      sendMessage(ws, Buffer.from(data), true);
-      return;
-    }
-
-    const message = data.toString().trim();
-
-    if (!message) return;
-
-    // SET USERNAME
-    if (message.toLowerCase().startsWith("/name ")) {
-      const username = message.slice(6).trim();
-
-      if (!username || username.length > 30) {
-        sendMessage(ws, "Username must be 1-30 characters.");
-        return;
-      }
-
-      ws.username = username;
-      sendMessage(ws, "Your username is now " + username);
-      return;
-    }
-
-    // PUBLIC MESSAGE
-    const timestamp = new Date().toISOString();
-
-    const publicMessage = JSON.stringify({
-      type: "public",
-      username: ws.username,
-      message: message,
-      timestamp: timestamp
-    });
-
-    broadcast(ws, publicMessage);
-
-    // SENDER CONFIRMATION
-    sendMessage(ws, JSON.stringify({
-      type: "sent",
-      username: ws.username,
-      message: message,
-      timestamp: timestamp
-    }));
+  ws.on("close", () => {
+    clients.delete(clientId);
+    console.log("Disconnected:", clientId);
   });
 
-  // CONNECTION ERRORS
   ws.on("error", (error) => {
-    console.error("WebSocket error:", error.message);
-  });
-
-  // DISCONNECTION
-  ws.on("close", (code, reason) => {
-    console.log(
-      "Client disconnected:",
-      code,
-      reason.toString()
-    );
+    console.error("Client error:", error.message);
   });
 });
 
-// HEARTBEAT MONITORING
+// Connection heartbeat
 const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) {
+  wss.clients.forEach((ws) => {
     if (ws.isAlive === false) {
-      ws.terminate();
-      continue;
+      return ws.terminate();
     }
 
     ws.isAlive = false;
-    ws.ping();
-  }
+
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.ping();
+    }
+  });
 }, 30000);
 
-// SERVER ERRORS
-server.on("error", (error) => {
-  console.error("HTTP server error:", error.message);
-});
-
-wss.on("error", (error) => {
-  console.error("WebSocket server error:", error.message);
-});
-
-// GRACEFUL SHUTDOWN
-function shutdown() {
-  console.log("NetSocket shutting down");
-
+wss.on("close", () => {
   clearInterval(heartbeat);
+});
 
-  for (const ws of wss.clients) {
-    ws.close(1001, "Server shutting down");
-  }
-
-  wss.close(() => {
-    server.close(() => process.exit(0));
-  });
-
-  setTimeout(() => {
-    for (const ws of wss.clients) {
-      ws.terminate();
-    }
-
-    process.exit(1);
-  }, 5000).unref();
-}
-
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
-
-// START SERVER
 server.listen(PORT, "0.0.0.0", () => {
   console.log("--------------------------------");
-  console.log("       NetSocket Server");
+  console.log("NetSocket WebSocket Server");
   console.log("--------------------------------");
   console.log("Status: Online");
-  console.log("Protocol: WebSocket");
-  console.log("Public broadcast: Enabled");
-  console.log("Multiple connections: Enabled");
-  console.log("Binary echo: Enabled");
-  console.log("Usernames: Enabled");
-  console.log("Welcome message: Enabled");
-  console.log("Heartbeat: Enabled");
-  console.log("Maximum payload: 100 MB");
+  console.log("Port:", PORT);
+  console.log("Maximum message size: 10 MB");
+  console.log("Echo: Enabled");
+  console.log("Private messaging: Enabled");
+  console.log("Public broadcasting: Disabled by default");
+  console.log("Admin token configured:", !!ADMIN_TOKEN);
   console.log("--------------------------------");
+});
+
+server.on("error", (error) => {
+  console.error("Server error:", error);
 });
