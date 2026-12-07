@@ -214,6 +214,6 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Binary echo: Enabled");
   console.log("Usernames: Enabled");
   console.log("Heartbeat: Enabled");
-  console.log("Maximum payload: 300 MB");
+  console.log("Maximum payload: 100 MB");
   console.log("--------------------------------");
 });
