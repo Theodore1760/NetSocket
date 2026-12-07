@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,24}$/;
+const USERNAME_RELEASE_DELAY = 60 * 60 * 1000;
 
 const startTime = Date.now();
 
@@ -16,6 +17,7 @@ let totalMessages = 0;
 const clients = new Map();
 const clientModes = new Map();
 const clientNames = new Map();
+const usernameReservations = new Map();
 const awaitingUsername = new Set();
 
 const server = http.createServer((req, res) => {
@@ -56,13 +58,8 @@ function sendPublicMessage(message) {
 }
 
 function usernameInUse(username, currentClientId) {
-  const normalized = username.toLowerCase();
-  for (const [clientId, name] of clientNames) {
-    if (clientId !== currentClientId && name.toLowerCase() === normalized) {
-      return true;
-    }
-  }
-  return false;
+  const reservation = usernameReservations.get(username.toLowerCase());
+  return Boolean(reservation && reservation.clientId !== currentClientId);
 }
 
 wss.on("connection", (ws) => {
@@ -108,10 +105,17 @@ wss.on("connection", (ws) => {
       clients.delete(previousClientId);
       clientModes.delete(previousClientId);
       clientNames.delete(previousClientId);
+      const usernameKey = username.toLowerCase();
+      const existingReservation = usernameReservations.get(usernameKey);
+      if (existingReservation && existingReservation.timer) {
+        clearTimeout(existingReservation.timer);
+      }
+
       clientId = username;
       clients.set(clientId, ws);
       clientModes.set(clientId, "public");
       clientNames.set(clientId, username);
+      usernameReservations.set(usernameKey, { username, clientId, timer: null });
       awaitingUsername.delete(previousClientId);
       ws.send(`Public mode enabled as ${username}. Your text messages will be broadcast to everyone. Type private to stop broadcasting.`);
       return;
@@ -168,8 +172,25 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     clients.delete(clientId);
     clientModes.delete(clientId);
-    clientNames.delete(clientId);
     awaitingUsername.delete(clientId);
+
+    const username = clientNames.get(clientId);
+    if (username) {
+      const usernameKey = username.toLowerCase();
+      const reservation = usernameReservations.get(usernameKey);
+      if (reservation && reservation.clientId === clientId) {
+        reservation.timer = setTimeout(() => {
+          if (usernameReservations.get(usernameKey) === reservation) {
+            usernameReservations.delete(usernameKey);
+            clientNames.delete(clientId);
+            console.log(`Username ${username} is available again`);
+          }
+        }, USERNAME_RELEASE_DELAY);
+      }
+    } else {
+      clientNames.delete(clientId);
+    }
+
     console.log("Client disconnected");
   });
 
@@ -206,6 +227,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Text echo: Enabled");
   console.log("Binary messaging: private echo to the sender only");
   console.log("Modes: Private by default; type public to choose a username and broadcast text");
+  console.log("Public usernames become available one hour after disconnect");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
