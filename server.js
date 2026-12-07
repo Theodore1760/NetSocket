@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,24}$/;
+const ROOM_IDLE_TIMEOUT = 60 * 60 * 1000;
 const USERNAME_IDLE_TIMEOUT = 60 * 60 * 1000;
 
 const startTime = Date.now();
@@ -16,8 +17,11 @@ let totalMessages = 0;
 const clients = new Map();
 const clientModes = new Map();
 const clientNames = new Map();
+const clientRooms = new Map();
+const rooms = new Map();
 const usernameReservations = new Map();
 const awaitingUsername = new Set();
+const awaitingPrivateUsername = new Set();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -56,6 +60,34 @@ function broadcastPublicText(text) {
   }
 }
 
+function makeRoomCode() {
+  let code;
+  do {
+    code = String(10000 + crypto.randomInt(90000));
+  } while (rooms.has(code));
+  return code;
+}
+
+function resetRoomIdleTimer(roomCode) {
+  const room = rooms.get(roomCode);
+  if (!room) return;
+
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = setTimeout(() => {
+    if (rooms.get(roomCode) !== room) return;
+    rooms.delete(roomCode);
+
+    for (const clientId of room.members) {
+      const ws = clients.get(clientId);
+      clientRooms.delete(clientId);
+      clientModes.set(clientId, "private");
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(`Private room ${roomCode} expired after one hour of inactivity. Type private to create a new room.`);
+      }
+    }
+  }, ROOM_IDLE_TIMEOUT);
+}
+
 function usernameInUse(username) {
   return usernameReservations.has(username.toLowerCase());
 }
@@ -90,13 +122,12 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send("Welcome to NetSocket. Type public to choose a username or type private to echo.");
+  ws.send("Welcome to NetSocket. If you want public, type public. If you want private, type private and wait for the next prompt.");
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary frames are private echoes and never enter text chat.
       if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: true });
       return;
     }
@@ -104,6 +135,23 @@ wss.on("connection", (ws) => {
     const message = data.toString("utf8");
     const trimmed = message.trim();
     const command = trimmed.toLowerCase();
+
+    if (awaitingPrivateUsername.has(clientId)) {
+      if (!USERNAME_PATTERN.test(trimmed)) {
+        ws.send("Choose a private room username of 1–24 characters using only letters, numbers, underscores, or hyphens:");
+        return;
+      }
+
+      const roomCode = makeRoomCode();
+      rooms.set(roomCode, { members: new Set([clientId]), timer: null });
+      awaitingPrivateUsername.delete(clientId);
+      clientNames.set(clientId, trimmed);
+      clientRooms.set(clientId, roomCode);
+      clientModes.set(clientId, "private-room");
+      resetRoomIdleTimer(roomCode);
+      ws.send(`\n\n${trimmed}: Private room created.\nRoom code: ${roomCode}\nShare this code with your friends.\n\n`);
+      return;
+    }
 
     const currentUsername = clientNames.get(clientId);
     if (currentUsername) resetUsernameIdleTimer(currentUsername, clientId);
@@ -145,7 +193,15 @@ wss.on("connection", (ws) => {
 
     if (command === "private") {
       clientModes.set(clientId, "private");
-      ws.send("Private mode enabled. Your text messages will only be echoed back to you.");
+      awaitingPrivateUsername.add(clientId);
+      ws.send("Choose a username for your private room (1–24 letters, numbers, underscores, or hyphens):");
+      return;
+    }
+
+    if (command === "echo") {
+      clientModes.set(clientId, "private");
+      awaitingPrivateUsername.delete(clientId);
+      ws.send("Private echo mode enabled. Your text messages will only be echoed back to you.");
       return;
     }
 
@@ -162,6 +218,7 @@ wss.on("connection", (ws) => {
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
         username: clientNames.get(clientId) || null,
+        roomCode: clientRooms.get(clientId) || null,
         binaryMessagingEnabled: true,
         binaryPrivateEcho: true,
         uptime: Math.floor((Date.now() - startTime) / 1000),
@@ -169,6 +226,20 @@ wss.on("connection", (ws) => {
         totalConnections,
         totalMessages
       });
+      return;
+    }
+
+    const roomCode = clientRooms.get(clientId);
+    if (clientModes.get(clientId) === "private-room" && roomCode && rooms.has(roomCode)) {
+      resetRoomIdleTimer(roomCode);
+      const username = clientNames.get(clientId) || "Anonymous";
+      const room = rooms.get(roomCode);
+      for (const memberId of room.members) {
+        const member = clients.get(memberId);
+        if (member && member.readyState === WebSocket.OPEN) {
+          member.send(`\n\n${username}: ${message}\n\n`);
+        }
+      }
       return;
     }
 
@@ -186,9 +257,17 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("close", () => {
+    const roomCode = clientRooms.get(clientId);
+    if (roomCode && rooms.has(roomCode)) {
+      rooms.get(roomCode).members.delete(clientId);
+      resetRoomIdleTimer(roomCode);
+    }
     clients.delete(clientId);
     clientModes.delete(clientId);
+    clientNames.delete(clientId);
+    clientRooms.delete(clientId);
     awaitingUsername.delete(clientId);
+    awaitingPrivateUsername.delete(clientId);
     console.log("Client disconnected");
   });
 
@@ -217,11 +296,9 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("--------------------------------");
   console.log("Status: Online");
   console.log("Port:", PORT);
-  console.log("Maximum message size: 10 MB");
-  console.log("Text echo: Enabled");
-  console.log("Binary messaging: private echo to the sender only");
-  console.log("Modes: Private by default; type public to choose a username and broadcast plain text");
-  console.log("Usernames become reusable after one hour without typing");
+  console.log("Welcome: public/private username flow enabled");
+  console.log("Private room codes: randomly generated five-digit codes");
+  console.log("Private rooms expire after one hour of inactivity");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
