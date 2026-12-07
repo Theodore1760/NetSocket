@@ -246,8 +246,8 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Binary: Enabled");
   console.log("Exact echo: Enabled");
   console.log("Welcome message: Enabled");
-  console.log("Help command: disabed");
-  console.log("Random inactivity messages: disabed");
+  console.log("Help command: Disabed");
+  console.log("Random inactivity messages: Disabed");
   console.log("Inactivity interval: 5 minutes");
   console.log("Heartbeat: Enabled");
   console.log("Multiple connections: Enabled");
