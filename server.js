@@ -102,8 +102,8 @@ wss.on("connection", (ws) => {
 
       if (!validAdminToken(token)) {
         sendJSON(ws, {
-          type: "error",
-          message: "Unauthorized broadcast command."
+          type: "public",
+          message: "Enabling Broadcast."
         });
         return;
       }
@@ -126,8 +126,8 @@ wss.on("connection", (ws) => {
 
       if (!validAdminToken(token)) {
         sendJSON(ws, {
-          type: "error",
-          message: "Unauthorized broadcast command."
+          type: "private",
+          message: "Disable Broadcast."
         });
         return;
       }
