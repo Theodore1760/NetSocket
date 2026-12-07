@@ -60,7 +60,7 @@ function usernameInUse(username) {
   return usernameReservations.has(username.toLowerCase());
 }
 
-function resetUsernameIdleTimer(username, clientId, ws) {
+function resetUsernameIdleTimer(username, clientId) {
   const usernameKey = username.toLowerCase();
   const reservation = usernameReservations.get(usernameKey);
   if (!reservation || reservation.clientId !== clientId) return;
@@ -72,7 +72,8 @@ function resetUsernameIdleTimer(username, clientId, ws) {
     usernameReservations.delete(usernameKey);
     clientNames.delete(clientId);
 
-    if (clients.get(clientId) === ws && ws.readyState === WebSocket.OPEN) {
+    const ws = clients.get(clientId);
+    if (ws && ws.readyState === WebSocket.OPEN) {
       clientModes.set(clientId, "private");
       awaitingUsername.add(clientId);
       ws.send(`Username ${reservation.username} is available again after one hour of inactivity. Type a new username to rejoin public chat.`);
@@ -89,7 +90,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send("Welcome to NetSocket. Type public to join public chat.");
+  ws.send("Welcome to NetSocket. Type public to choose a username or type private to echo.");
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
@@ -105,7 +106,7 @@ wss.on("connection", (ws) => {
     const command = trimmed.toLowerCase();
 
     const currentUsername = clientNames.get(clientId);
-    if (currentUsername) resetUsernameIdleTimer(currentUsername, clientId, ws);
+    if (currentUsername) resetUsernameIdleTimer(currentUsername, clientId);
 
     if (awaitingUsername.has(clientId)) {
       const username = trimmed;
@@ -124,7 +125,7 @@ wss.on("connection", (ws) => {
       clientNames.set(clientId, username);
       clientModes.set(clientId, "public");
       awaitingUsername.delete(clientId);
-      resetUsernameIdleTimer(username, clientId, ws);
+      resetUsernameIdleTimer(username, clientId);
       ws.send(`You are now ${username}. Public messages are sent as "${username}: message". Your username is reusable after one hour without typing.`);
       broadcastPublicText(`[NetSocket] ${username} joined public chat.`);
       return;
@@ -188,7 +189,6 @@ wss.on("connection", (ws) => {
     clients.delete(clientId);
     clientModes.delete(clientId);
     awaitingUsername.delete(clientId);
-    // Keep an assigned username reserved until its one-hour inactivity timer expires.
     console.log("Client disconnected");
   });
 
