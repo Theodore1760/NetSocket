@@ -6,7 +6,8 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
-const BINARY_TEST_PAYLOAD = Buffer.from([0x00]); // One byte = eight bits.
+const BINARY_TEST_PAYLOAD = Buffer.from([0x00, 0x00]); // Two bytes = sixteen bits.
+const BINARY_PAYLOAD_BYTES = 2;
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -68,22 +69,21 @@ wss.on("connection", (ws) => {
 
   console.log("Client connected");
   ws.send("Welcome to NetSocket");
-  // Send a one-byte server-originated binary test frame on connection.
+  // Send a two-byte server-originated binary test frame only to this client.
   ws.send(BINARY_TEST_PAYLOAD, { binary: true });
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary is enabled without a command, but limited to exactly one byte.
-      if (data.length !== 1) {
+      // Binary test input is private: accept exactly two bytes and echo only to its sender.
+      if (data.length !== BINARY_PAYLOAD_BYTES) {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send("Binary messages must be exactly 8 bits (1 byte).");
+          ws.send("Binary test messages must be exactly 2 bytes (16 bits).");
         }
         return;
       }
 
-      // Echo only the one-byte test payload to its sender; never decode or execute it.
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data, { binary: true });
       }
@@ -118,7 +118,7 @@ wss.on("connection", (ws) => {
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
         binaryEnabled: true,
-        binaryMaxBytes: 1,
+        binaryMaxBytes: BINARY_PAYLOAD_BYTES,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -178,7 +178,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Enabled; server sends one 8-bit test frame on connection and echoes one-byte client frames");
+  console.log("Binary: Server sends a private 2-byte test frame on connection and privately echoes exactly 2-byte client frames");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
