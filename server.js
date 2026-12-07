@@ -68,16 +68,24 @@ wss.on("connection", (ws) => {
 
   console.log("Client connected");
   ws.send("Welcome to NetSocket");
-  // Send a single server-originated binary test frame to this client on connect.
+  // Send a one-byte server-originated binary test frame on connection.
   ws.send(BINARY_TEST_PAYLOAD, { binary: true });
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      // Clients may send text only; do not process or echo client binary frames.
+      // Binary is enabled without a command, but limited to exactly one byte.
+      if (data.length !== 1) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send("Binary messages must be exactly 8 bits (1 byte).");
+        }
+        return;
+      }
+
+      // Echo only the one-byte test payload to its sender; never decode or execute it.
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send("Binary input is not accepted. Please send text messages only.");
+        ws.send(data, { binary: true });
       }
       return;
     }
@@ -109,6 +117,8 @@ wss.on("connection", (ws) => {
         type: "status",
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
+        binaryEnabled: true,
+        binaryMaxBytes: 1,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -168,7 +178,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Server sends one 8-bit test frame on connection; client binary input rejected");
+  console.log("Binary: Enabled; server sends one 8-bit test frame on connection and echoes one-byte client frames");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
