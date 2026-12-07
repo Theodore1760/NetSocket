@@ -7,9 +7,6 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
 
-// Binary messages carry exactly 16 bits (2 bytes) per frame.
-// The value uses 15 meaningful bits; the most significant bit is padding.
-const BINARY_PAYLOAD_BYTES = 2;
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -76,12 +73,9 @@ wss.on("connection", (ws) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary messaging is separate from text chat.
-      // Require exactly two bytes (16 bits) and echo privately to the sender.
-      if (data.length !== BINARY_PAYLOAD_BYTES) {
-        return;
-      }
-
+      // Binary is completely separate from text chat.
+      // Echo every binary frame privately to only the sender.
+      // Do not broadcast or permit text/public-mode handling here.
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data, { binary: true });
       }
@@ -116,9 +110,7 @@ wss.on("connection", (ws) => {
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
         binaryMessagingEnabled: true,
-        binaryMessageBytes: BINARY_PAYLOAD_BYTES,
-        binaryMessageBits: BINARY_PAYLOAD_BYTES * 8,
-        binaryMeaningfulBits: 15,
+        binaryPrivateEcho: true,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -178,7 +170,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary messaging: exactly 2 bytes (16 bits) per frame; private echo; 15 meaningful bits");
+  console.log("Binary messaging: private echo to the sender only");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
