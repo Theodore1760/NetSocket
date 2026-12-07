@@ -1,10 +1,12 @@
-
 "use strict";
 
 const http = require("http");
 const WebSocket = require("ws");
 
 const PORT = process.env.PORT || 3000;
+
+Can you add broadcast?
+const INACTIVITY_TIME = 5 * 60 * 1000;
 const MAX_PAYLOAD = 100 * 1024 * 1024;
 
 const server = http.createServer((req, res) => {
@@ -28,16 +30,27 @@ let totalMessages = 0;
 let totalBytesReceived = 0;
 let totalBytesSent = 0;
 
-// SEND MESSAGE
-function sendMessage(ws, message, binary = false) {
+// Inactivity phrases
+const inactivityPhrases = [
+  "Are you okay? We're still here!",
+  "Still there? NetSocket is ready!",
+  "Just checking in. Your connection is still open!",
+  "Take your time. We're here when you're ready!",
+  "Everything okay on your end?",
+  "Need anything? Type help for tips!",
+  "Hello again! Your NetSocket connection is active.",
+  "No rush. Send a message whenever you're ready!",
+  "We're still connected. Everything working okay?",
+  "Checking in! NetSocket is standing by."
+];
+
+// Send message helper
+function sendMessage(ws, message) {
   if (ws.readyState !== WebSocket.OPEN) return;
 
-  const bytes = message.length;
+  const bytes = Buffer.byteLength(message);
 
-  ws.send(message, {
-    binary,
-    compress: false
-  }, (error) => {
+  ws.send(message, (error) => {
     if (error) {
       console.error("Send error:", error.message);
     } else {
@@ -46,33 +59,45 @@ function sendMessage(ws, message, binary = false) {
   });
 }
 
-// PUBLIC BROADCAST
-function broadcast(sender, message) {
-  let recipients = 0;
-
-  for (const client of wss.clients) {
-    if (
-      client !== sender &&
-      client.readyState === WebSocket.OPEN
-    ) {
-      sendMessage(client, message);
-      recipients++;
-    }
-  }
-
-  console.log("Public message delivered:", recipients);
-}
-
 // CONNECTION
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, request) => {
   totalConnections++;
-
   ws.isAlive = true;
-  ws.username = "Anonymous";
 
   console.log("NetSocket: Client connected");
 
-  sendMessage(ws, Buffer.from("Welcome to NetSocket!"));
+  // Welcome message
+  sendMessage(ws, "Welcome to NetSocket.");
+
+  // INACTIVITY MONITOR
+  let inactivityTimer;
+  let lastPhrase = -1;
+
+  function resetInactivityTimer() {
+    clearTimeout(inactivityTimer);
+
+    inactivityTimer = setTimeout(() => {
+      let phraseIndex;
+
+      do {
+        phraseIndex = Math.floor(
+          Math.random() * inactivityPhrases.length
+        );
+      } while (
+        inactivityPhrases.length > 1 &&
+        phraseIndex === lastPhrase
+      );
+
+      lastPhrase = phraseIndex;
+
+      sendMessage(ws, inactivityPhrases[phraseIndex]);
+
+      // Start another five-minute period
+      resetInactivityTimer();
+    }, INACTIVITY_TIME);
+  }
+
+  resetInactivityTimer();
 
   // HEARTBEAT RESPONSE
   ws.on("pong", () => {
@@ -84,59 +109,65 @@ wss.on("connection", (ws) => {
     totalMessages++;
     totalBytesReceived += data.length;
 
+    // Reset inactivity timer on user activity
+    resetInactivityTimer();
+
+    console.log(
+      "Received:",
+      data.length,
+      "bytes",
+      isBinary ? "BINARY" : "TEXT"
+    );
+
     if (ws.readyState !== WebSocket.OPEN) return;
 
-    // BINARY ECHO TEST
-    if (isBinary) {
-      sendMessage(ws, Buffer.from(data), true);
+    // HELP COMMAND
+    if (
+      !isBinary &&
+      data.toString().trim().toLowerCase() === "help"
+    ) {
+      const helpMessage = [
+        "Welcome to NetSocket Help!",
+        "",
+        "Here are some tips:",
+        "",
+        "1. Connect using your WebSocket URL.",
+        "2. Send text messages to test communication.",
+        "3. Send small, medium, or large messages.",
+        "4. Binary messages are supported.",
+        "5. NetSocket automatically echoes messages.",
+        "6. Keep your connection open while testing.",
+        "7. Ping/pong monitors connection health.",
+        "",
+        "NetSocket WebSocket Server",
+        "Thank you for using NetSocket!"
+      ].join("\n");
+
+      sendMessage(ws, helpMessage);
       return;
     }
 
-    const message = data.toString().trim();
+    // EXACT TEXT AND BINARY ECHO
+    const response = Buffer.from(data);
 
-    if (!message) return;
-
-    // SET USERNAME
-    if (message.toLowerCase().startsWith("/name ")) {
-      const username = message.slice(6).trim();
-
-      if (!username || username.length > 30) {
-        sendMessage(
-          ws,
-          "Username must be 1-30 characters."
-        );
+    ws.send(response, {
+      binary: isBinary,
+      compress: false
+    }, (error) => {
+      if (error) {
+        console.error("Echo error:", error.message);
         return;
       }
 
-      ws.username = username;
+      totalBytesSent += response.length;
 
-      sendMessage(
-        ws,
-        "Your username is now " + username
+      console.log(
+        "Echo sent:",
+        response.length,
+        "bytes",
+        isBinary ? "BINARY" : "TEXT"
       );
-
-      return;
-    }
-
-    // PUBLIC MESSAGE
-    const timestamp = new Date().toISOString();
-
-    const publicMessage = JSON.stringify({
-      type: "public",
-      username: ws.username,
-      message: message,
-      timestamp: timestamp
     });
-
-    broadcast(ws, publicMessage);
-
-    // CONFIRM TO SENDER
-    sendMessage(ws, JSON.stringify({
-      type: "sent",
-      username: ws.username,
-      message: message,
-      timestamp: timestamp
-    }));
   });
 
   // CONNECTION ERRORS
@@ -146,6 +177,8 @@ wss.on("connection", (ws) => {
 
   // DISCONNECTION
   ws.on("close", (code, reason) => {
+    clearTimeout(inactivityTimer);
+
     console.log(
       "Client disconnected:",
       code,
@@ -209,11 +242,15 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("--------------------------------");
   console.log("Status: Online");
   console.log("Protocol: WebSocket");
-  console.log("Public messaging: Enabled");
-  console.log("Multiple connections: Enabled");
-  console.log("Binary echo: Enabled");
-  console.log("Usernames: Enabled");
+  console.log("Text: Enabled");
+  console.log("Binary: Enabled");
+  console.log("Exact echo: Enabled");
+  console.log("Welcome message: Enabled");
+  console.log("Help command: disabed");
+  console.log("Random inactivity messages: disabed");
+  console.log("Inactivity interval: 5 minutes");
   console.log("Heartbeat: Enabled");
+  console.log("Multiple connections: Enabled");
   console.log("Maximum payload: 100 MB");
   console.log("--------------------------------");
 });
