@@ -13,6 +13,7 @@ let totalMessages = 0;
 
 const clients = new Map();
 const clientModes = new Map();
+const binaryModes = new Map();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -62,6 +63,7 @@ wss.on("connection", (ws) => {
 
   clients.set(clientId, ws);
   clientModes.set(clientId, "private");
+  binaryModes.set(clientId, false);
   totalConnections++;
   ws.isAlive = true;
 
@@ -72,14 +74,34 @@ wss.on("connection", (ws) => {
     totalMessages++;
 
     if (isBinary) {
+      if (!binaryModes.get(clientId)) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send("Binary messages are disabled. Send Binary%On@ to enable them.");
+        }
+        return;
+      }
+
+      // Binary frames stay opaque: echo bytes only to their sender; never decode or execute them.
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send("Binary messages are disabled.");
+        ws.send(data, { binary: true });
       }
       return;
     }
 
     const message = data.toString("utf8");
     const command = message.trim().toLowerCase();
+
+    if (command === "binary%on@") {
+      binaryModes.set(clientId, true);
+      ws.send("Binary messages enabled for this connection.");
+      return;
+    }
+
+    if (command === "binary%off@") {
+      binaryModes.set(clientId, false);
+      ws.send("Binary messages disabled for this connection.");
+      return;
+    }
 
     if (command === "public") {
       clientModes.set(clientId, "public");
@@ -105,6 +127,7 @@ wss.on("connection", (ws) => {
         type: "status",
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
+        binaryEnabled: binaryModes.get(clientId) || false,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -130,6 +153,7 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     clients.delete(clientId);
     clientModes.delete(clientId);
+    binaryModes.delete(clientId);
     console.log("Client disconnected");
   });
 
@@ -164,7 +188,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Disabled");
+  console.log("Binary: Disabled by default; per-connection Binary%On@ / Binary%Off@ commands");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
