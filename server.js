@@ -102,8 +102,9 @@ wss.on("connection", (ws) => {
 
       if (!validAdminToken(token)) {
         sendJSON(ws, {
-          type: "public",
-          message: "Enabling Broadcast."
+       
+          "Enabling Broadcast."
+      
         });
         return;
       }
@@ -126,8 +127,7 @@ wss.on("connection", (ws) => {
 
       if (!validAdminToken(token)) {
         sendJSON(ws, {
-          type: "private",
-          message: "Disable Broadcast."
+        "Disable Broadcast."
         });
         return;
       }
