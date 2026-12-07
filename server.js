@@ -85,7 +85,7 @@ function resetRoomIdleTimer(roomCode) {
       clientRooms.delete(clientId);
       clientModes.set(clientId, "private");
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(`Private room ${roomCode} expired after one hour without room activity. Type private to create or join a room again.`);
+        ws.send(`\n\nPrivate room ${roomCode} expired after one hour without room activity.\n\nType private to create or join a room again.\n\n`);
       }
     }
   }, ROOM_IDLE_TIMEOUT);
@@ -95,6 +95,7 @@ function leaveCurrentRoom(clientId) {
   const roomCode = clientRooms.get(clientId);
   if (roomCode && rooms.has(roomCode)) {
     rooms.get(roomCode).members.delete(clientId);
+    resetRoomIdleTimer(roomCode);
   }
   clientRooms.delete(clientId);
 }
@@ -111,7 +112,7 @@ function createPrivateRoom(clientId, username) {
   awaitingPrivateAction.delete(clientId);
   awaitingPrivateRoomCode.delete(clientId);
   resetRoomIdleTimer(roomCode);
-  ws.send(`\n\n${username}: Private room created.\nRoom code: ${roomCode}\nShare this code with your friends.\n\n`);
+  ws.send(`\n\n${username}: Private room created.\n\nRoom code: ${roomCode}\n\nShare this code with your friends.\n\nType leave to leave the room.\n\n`);
 }
 
 function joinPrivateRoom(clientId, username, roomCode) {
@@ -120,7 +121,7 @@ function joinPrivateRoom(clientId, username, roomCode) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   if (!room) {
     awaitingPrivateRoomCode.set(clientId, username);
-    ws.send("That room code has expired or does not exist. Enter a different five-digit room code:");
+    ws.send("\n\nThat room code has expired or does not exist.\n\nEnter a different five-digit room code:\n\n");
     return;
   }
 
@@ -132,7 +133,7 @@ function joinPrivateRoom(clientId, username, roomCode) {
   awaitingPrivateAction.delete(clientId);
   awaitingPrivateRoomCode.delete(clientId);
   resetRoomIdleTimer(roomCode);
-  ws.send(`\n\n${username}: Joined private room ${roomCode}.\n\n`);
+  ws.send(`\n\n${username}: Joined private room ${roomCode}.\n\nType leave to leave the room.\n\n`);
 }
 
 function usernameInUse(username) {
@@ -155,10 +156,32 @@ function resetUsernameIdleTimer(username, clientId) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       clientModes.set(clientId, "private");
       awaitingUsername.add(clientId);
-      ws.send(`Username ${reservation.username} is available again after one hour of inactivity. Type a new username to rejoin public chat.`);
-      broadcastPublicText(`[NetSocket] ${reservation.username} is now available.`);
+      ws.send(`\n\nUsername ${reservation.username} is available again after one hour of inactivity.\n\nType a new username to rejoin public chat.\n\n`);
+      broadcastPublicText(`\n\n[NetSocket] ${reservation.username} is now available.\n\n`);
     }
   }, USERNAME_IDLE_TIMEOUT);
+}
+
+function leaveChat(clientId) {
+  const ws = clients.get(clientId);
+  const previousMode = clientModes.get(clientId);
+
+  leaveCurrentRoom(clientId);
+  awaitingUsername.delete(clientId);
+  awaitingPrivateUsername.delete(clientId);
+  awaitingPrivateAction.delete(clientId);
+  awaitingPrivateRoomCode.delete(clientId);
+  clientModes.set(clientId, "private");
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    if (previousMode === "public") {
+      ws.send("\n\nYou left public chat.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
+    } else if (previousMode === "private-room") {
+      ws.send("\n\nYou left the private room.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
+    } else {
+      ws.send("\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
+    }
+  }
 }
 
 wss.on("connection", (ws) => {
@@ -169,7 +192,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send('Welcome to NetSocket. It\'s the official WebSocket. Type "public" to go to chat online or type "private" to chat with your friends.');
+  ws.send('Welcome to NetSocket. It\'s the official WebSocket.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "leave" at any time to leave chat.');
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
@@ -183,15 +206,20 @@ wss.on("connection", (ws) => {
     const trimmed = message.trim();
     const command = trimmed.toLowerCase();
 
+    if (command === "leave") {
+      leaveChat(clientId);
+      return;
+    }
+
     if (awaitingPrivateUsername.has(clientId)) {
       if (!USERNAME_PATTERN.test(trimmed)) {
-        ws.send("Choose a private username of 1–24 characters using only letters, numbers, underscores, or hyphens:");
+        ws.send("\n\nChoose a private username of 1–24 characters using only letters, numbers, underscores, or hyphens:\n\n");
         return;
       }
 
       awaitingPrivateUsername.delete(clientId);
       awaitingPrivateAction.set(clientId, trimmed);
-      ws.send(`Username set to ${trimmed}. Type "create" to make a new private room or "join" to enter a friend's five-digit room code.`);
+      ws.send(`\n\nUsername set to ${trimmed}.\n\nType "create" to make a new private room.\n\nType "join" to enter a friend's five-digit room code.\n\nType "leave" to return to private echo.\n\n`);
       return;
     }
 
@@ -202,9 +230,9 @@ wss.on("connection", (ws) => {
       } else if (command === "join") {
         awaitingPrivateAction.delete(clientId);
         awaitingPrivateRoomCode.set(clientId, username);
-        ws.send("Enter your friend's five-digit room code:");
+        ws.send("\n\nEnter your friend's five-digit room code:\n\n");
       } else {
-        ws.send('Type "create" to make a room or "join" to enter a friend\'s room:');
+        ws.send("\n\nType \"create\" to make a room.\n\nType \"join\" to enter a friend's room.\n\nType \"leave\" to return to private echo:\n\n");
       }
       return;
     }
@@ -212,7 +240,7 @@ wss.on("connection", (ws) => {
     if (awaitingPrivateRoomCode.has(clientId)) {
       const username = awaitingPrivateRoomCode.get(clientId);
       if (!ROOM_CODE_PATTERN.test(trimmed)) {
-        ws.send("Enter a five-digit room code:");
+        ws.send("\n\nEnter a five-digit room code:\n\n");
         return;
       }
       joinPrivateRoom(clientId, username, trimmed);
@@ -225,11 +253,11 @@ wss.on("connection", (ws) => {
     if (awaitingUsername.has(clientId)) {
       const username = trimmed;
       if (!USERNAME_PATTERN.test(username)) {
-        ws.send("Choose a username of 1–24 characters using only letters, numbers, underscores, or hyphens:");
+        ws.send("\n\nChoose a username of 1–24 characters using only letters, numbers, underscores, or hyphens:\n\n");
         return;
       }
       if (usernameInUse(username)) {
-        ws.send("That username is in use. Choose another:");
+        ws.send("\n\nThat username is in use.\n\nChoose another:\n\n");
         return;
       }
 
@@ -240,8 +268,8 @@ wss.on("connection", (ws) => {
       clientModes.set(clientId, "public");
       awaitingUsername.delete(clientId);
       resetUsernameIdleTimer(username, clientId);
-      ws.send(`You are now ${username}. Public messages are sent as "${username}: message". Your username is reusable after one hour without typing.`);
-      broadcastPublicText(`[NetSocket] ${username} joined public chat.`);
+      ws.send(`\n\nYou are now ${username}.\n\nPublic messages are sent as "${username}: message".\n\nYour username is reusable after one hour without typing.\n\nType "leave" to leave public chat.\n\n`);
+      broadcastPublicText(`\n\n[NetSocket] ${username} joined public chat.\n\n`);
       return;
     }
 
@@ -253,10 +281,10 @@ wss.on("connection", (ws) => {
       const username = clientNames.get(clientId);
       if (username && usernameReservations.has(username.toLowerCase())) {
         clientModes.set(clientId, "public");
-        ws.send(`Public mode enabled as ${username}.`);
+        ws.send(`\n\nPublic mode enabled as ${username}.\n\nType "leave" to leave public chat.\n\n`);
       } else {
         awaitingUsername.add(clientId);
-        ws.send("Choose a username for public chat (1–24 letters, numbers, underscores, or hyphens):");
+        ws.send("\n\nChoose a username for public chat.\n\nUse 1–24 letters, numbers, underscores, or hyphens:\n\n");
       }
       return;
     }
@@ -268,17 +296,12 @@ wss.on("connection", (ws) => {
       awaitingPrivateRoomCode.delete(clientId);
       clientModes.set(clientId, "private");
       awaitingPrivateUsername.add(clientId);
-      ws.send("Choose a private username (1–24 letters, numbers, underscores, or hyphens):");
+      ws.send("\n\nChoose a private username.\n\nUse 1–24 letters, numbers, underscores, or hyphens:\n\n");
       return;
     }
 
     if (command === "echo") {
-      leaveCurrentRoom(clientId);
-      clientModes.set(clientId, "private");
-      awaitingPrivateUsername.delete(clientId);
-      awaitingPrivateAction.delete(clientId);
-      awaitingPrivateRoomCode.delete(clientId);
-      ws.send("Private echo mode enabled. Your text messages will only be echoed back to you.");
+      leaveChat(clientId);
       return;
     }
 
@@ -326,7 +349,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (ws.readyState === WebSocket.OPEN) ws.send(message);
+    if (ws.readyState === WebSocket.OPEN) ws.send(`\n\n${message}\n\n`);
   });
 
   ws.on("pong", () => {
@@ -334,11 +357,7 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("close", () => {
-    const roomCode = clientRooms.get(clientId);
-    if (roomCode && rooms.has(roomCode)) {
-      rooms.get(roomCode).members.delete(clientId);
-      resetRoomIdleTimer(roomCode);
-    }
+    leaveCurrentRoom(clientId);
     const username = clientNames.get(clientId);
     if (username) {
       const reservation = usernameReservations.get(username.toLowerCase());
@@ -384,6 +403,8 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Status: Online");
   console.log("Port:", PORT);
   console.log("Welcome: public/private room selection enabled");
+  console.log("Spacing: chat prompts use extra line breaks");
+  console.log("Leave command: public and private room users can return to private echo");
   console.log("Private rooms: randomly generated five-digit codes; create or join with a username");
   console.log("Private room codes expire after one hour without activity");
   console.log("Ping/Pong: Enabled");
