@@ -6,8 +6,8 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
-const BINARY_TEST_PAYLOAD = Buffer.from([0x00, 0x00]); // Two bytes = sixteen bits.
-const BINARY_PAYLOAD_BYTES = 2;
+// WebSocket frames are byte-based: represent one bit as a byte containing 0 or 1.
+const BINARY_TEST_PAYLOAD = Buffer.from([0]);
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -69,21 +69,22 @@ wss.on("connection", (ws) => {
 
   console.log("Client connected");
   ws.send("Welcome to NetSocket");
-  // Send a two-byte server-originated binary test frame only to this client.
+  // Send a one-bit test value (0), represented by one byte.
   ws.send(BINARY_TEST_PAYLOAD, { binary: true });
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary test input is private: accept exactly two bytes and echo only to its sender.
-      if (data.length !== BINARY_PAYLOAD_BYTES) {
+      // Allow any number of binary messages, each encoding one bit as byte 0 or 1.
+      if (data.length !== 1 || (data[0] !== 0 && data[0] !== 1)) {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send("Binary test messages must be exactly 2 bytes (16 bits).");
+          ws.send("Binary messages must encode one bit as a single byte: 0 or 1.");
         }
         return;
       }
 
+      // Echo the bit only to the sender; binary data is never broadcast.
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data, { binary: true });
       }
@@ -118,7 +119,7 @@ wss.on("connection", (ws) => {
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
         binaryEnabled: true,
-        binaryMaxBytes: BINARY_PAYLOAD_BYTES,
+        binaryBitValues: [0, 1],
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -178,7 +179,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Server sends a private 2-byte test frame on connection and privately echoes exactly 2-byte client frames");
+  console.log("Binary: One-bit values (0 or 1), represented as one-byte frames; unlimited frames, echoed privately");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
