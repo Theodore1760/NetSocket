@@ -6,6 +6,7 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
+const BINARY_TEST_PAYLOAD = Buffer.from([0x00]); // One byte = eight bits.
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -13,7 +14,6 @@ let totalMessages = 0;
 
 const clients = new Map();
 const clientModes = new Map();
-const binaryModes = new Map();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -63,45 +63,27 @@ wss.on("connection", (ws) => {
 
   clients.set(clientId, ws);
   clientModes.set(clientId, "private");
-  binaryModes.set(clientId, false);
   totalConnections++;
   ws.isAlive = true;
 
   console.log("Client connected");
   ws.send("Welcome to NetSocket");
+  // Send a single server-originated binary test frame to this client on connect.
+  ws.send(BINARY_TEST_PAYLOAD, { binary: true });
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
     if (isBinary) {
-      if (!binaryModes.get(clientId)) {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send("Binary messages are disabled. Send Binary%On@ to enable them.");
-        }
-        return;
-      }
-
-      // Binary frames stay opaque: echo bytes only to their sender; never decode or execute them.
+      // Clients may send text only; do not process or echo client binary frames.
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(data, { binary: true });
+        ws.send("Binary input is not accepted. Please send text messages only.");
       }
       return;
     }
 
     const message = data.toString("utf8");
     const command = message.trim().toLowerCase();
-
-    if (command === "binary%on@") {
-      binaryModes.set(clientId, true);
-      ws.send("Binary messages enabled for this connection.");
-      return;
-    }
-
-    if (command === "binary%off@") {
-      binaryModes.set(clientId, false);
-      ws.send("Binary messages disabled for this connection.");
-      return;
-    }
 
     if (command === "public") {
       clientModes.set(clientId, "public");
@@ -127,7 +109,6 @@ wss.on("connection", (ws) => {
         type: "status",
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
-        binaryEnabled: binaryModes.get(clientId) || false,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -153,7 +134,6 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     clients.delete(clientId);
     clientModes.delete(clientId);
-    binaryModes.delete(clientId);
     console.log("Client disconnected");
   });
 
@@ -188,7 +168,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary: Disabled by default; per-connection Binary%On@ / Binary%Off@ commands");
+  console.log("Binary: Server sends one 8-bit test frame on connection; client binary input rejected");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
