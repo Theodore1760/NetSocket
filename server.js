@@ -1,7 +1,7 @@
 "use strict";
 
 const http = require("http");
-const WebSocket = require("ws");
+const WebSocket = require("wss");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 100 * 1024 * 1024;
