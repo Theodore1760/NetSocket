@@ -1,9 +1,9 @@
-
 "use strict";
 
 const http = require("http");
 const WebSocket = require("ws");
 const crypto = require("crypto");
+const { TextDecoder } = require("util");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
@@ -91,9 +91,16 @@ wss.on("connection", (ws) => {
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
-    // Echo binary messages
+    // Text-like binary payloads (for example, browser Blobs) should be
+    // echoed as text so browser clients receive a string instead of a Blob.
     if (isBinary) {
-      ws.send(data, { binary: true });
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+        ws.send(text);
+      } catch {
+        // Preserve arbitrary binary data when it is not valid UTF-8.
+        ws.send(data, { binary: true });
+      }
       return;
     }
 
