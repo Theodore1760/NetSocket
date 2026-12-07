@@ -99,21 +99,17 @@ wss.on("connection", (ws) => {
 
     if (command === "public") {
       clientModes.set(clientId, "public");
-      sendJSON(ws, {
-        type: "mode",
-        mode: "public",
-        message: "Public mode enabled. Your messages will be broadcast to everyone. Type private to stop broadcasting."
-      });
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send("Public mode enabled. Your messages will be broadcast to everyone. Type private to stop broadcasting.");
+      }
       return;
     }
 
     if (command === "private") {
       clientModes.set(clientId, "private");
-      sendJSON(ws, {
-        type: "mode",
-        mode: "private",
-        message: "Private mode enabled. Your messages will only be echoed back to you."
-      });
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send("Private mode enabled. Your messages will only be echoed back to you.");
+      }
       return;
     }
 
