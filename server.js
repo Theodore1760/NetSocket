@@ -6,8 +6,10 @@ const crypto = require("crypto");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
-// Binary echo messages are limited to exactly one byte (eight bits).
-const BINARY_PAYLOAD_BYTES = 1;
+
+// Binary messages carry exactly 16 bits (2 bytes) per frame.
+// The value uses 15 meaningful bits; the most significant bit is padding.
+const BINARY_PAYLOAD_BYTES = 2;
 const startTime = Date.now();
 
 let totalConnections = 0;
@@ -74,8 +76,8 @@ wss.on("connection", (ws) => {
     totalMessages++;
 
     if (isBinary) {
-      // Binary echo test is separate from text chat: accept one byte (0–255)
-      // and echo it only to the same connection. Send another frame to test again.
+      // Binary messaging is separate from text chat.
+      // Require exactly two bytes (16 bits) and echo privately to the sender.
       if (data.length !== BINARY_PAYLOAD_BYTES) {
         return;
       }
@@ -91,13 +93,13 @@ wss.on("connection", (ws) => {
 
     if (command === "public") {
       clientModes.set(clientId, "public");
-      ws.send("Public mode enabled. Your messages will be broadcast to everyone. Type private to stop broadcasting.");
+      ws.send("Public mode enabled. Your text messages will be broadcast to everyone. Type private to stop broadcasting.");
       return;
     }
 
     if (command === "private") {
       clientModes.set(clientId, "private");
-      ws.send("Private mode enabled. Your messages will only be echoed back to you.");
+      ws.send("Private mode enabled. Your text messages will only be echoed back to you.");
       return;
     }
 
@@ -113,8 +115,10 @@ wss.on("connection", (ws) => {
         type: "status",
         server: "NetSocket",
         mode: clientModes.get(clientId) || "private",
-        binaryEchoEnabled: true,
-        binaryEchoBytesPerMessage: BINARY_PAYLOAD_BYTES,
+        binaryMessagingEnabled: true,
+        binaryMessageBytes: BINARY_PAYLOAD_BYTES,
+        binaryMessageBits: BINARY_PAYLOAD_BYTES * 8,
+        binaryMeaningfulBits: 15,
         uptime: Math.floor((Date.now() - startTime) / 1000),
         connectedClients: clients.size,
         totalConnections,
@@ -174,7 +178,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
   console.log("Text echo: Enabled");
-  console.log("Binary test: one-byte private echo per binary frame, separate from text chat");
+  console.log("Binary messaging: exactly 2 bytes (16 bits) per frame; private echo; 15 meaningful bits");
   console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
