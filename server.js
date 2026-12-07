@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,24}$/;
+const ROOM_CODE_PATTERN = /^\d{5}$/;
 const ROOM_IDLE_TIMEOUT = 60 * 60 * 1000;
 const USERNAME_IDLE_TIMEOUT = 60 * 60 * 1000;
 
@@ -22,6 +23,8 @@ const rooms = new Map();
 const usernameReservations = new Map();
 const awaitingUsername = new Set();
 const awaitingPrivateUsername = new Set();
+const awaitingPrivateAction = new Map();
+const awaitingPrivateRoomCode = new Map();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -82,10 +85,54 @@ function resetRoomIdleTimer(roomCode) {
       clientRooms.delete(clientId);
       clientModes.set(clientId, "private");
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(`Private room ${roomCode} expired after one hour of inactivity. Type private to create a new room.`);
+        ws.send(`Private room ${roomCode} expired after one hour without room activity. Type private to create or join a room again.`);
       }
     }
   }, ROOM_IDLE_TIMEOUT);
+}
+
+function leaveCurrentRoom(clientId) {
+  const roomCode = clientRooms.get(clientId);
+  if (roomCode && rooms.has(roomCode)) {
+    rooms.get(roomCode).members.delete(clientId);
+  }
+  clientRooms.delete(clientId);
+}
+
+function createPrivateRoom(clientId, username) {
+  const ws = clients.get(clientId);
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+  const roomCode = makeRoomCode();
+  rooms.set(roomCode, { members: new Set([clientId]), timer: null });
+  clientNames.set(clientId, username);
+  clientRooms.set(clientId, roomCode);
+  clientModes.set(clientId, "private-room");
+  awaitingPrivateAction.delete(clientId);
+  awaitingPrivateRoomCode.delete(clientId);
+  resetRoomIdleTimer(roomCode);
+  ws.send(`\n\n${username}: Private room created.\nRoom code: ${roomCode}\nShare this code with your friends.\n\n`);
+}
+
+function joinPrivateRoom(clientId, username, roomCode) {
+  const ws = clients.get(clientId);
+  const room = rooms.get(roomCode);
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!room) {
+    awaitingPrivateRoomCode.set(clientId, username);
+    ws.send("That room code has expired or does not exist. Enter a different five-digit room code:");
+    return;
+  }
+
+  leaveCurrentRoom(clientId);
+  room.members.add(clientId);
+  clientNames.set(clientId, username);
+  clientRooms.set(clientId, roomCode);
+  clientModes.set(clientId, "private-room");
+  awaitingPrivateAction.delete(clientId);
+  awaitingPrivateRoomCode.delete(clientId);
+  resetRoomIdleTimer(roomCode);
+  ws.send(`\n\n${username}: Joined private room ${roomCode}.\n\n`);
 }
 
 function usernameInUse(username) {
@@ -122,7 +169,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send("Welcome to NetSocket. If you want public, type public. If you want private, type private and wait for the next prompt.");
+  ws.send('Welcome to NetSocket. It\'s the official WebSocket. Type "public" to go to chat online or type "private" to chat with your friends.');
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
@@ -138,18 +185,37 @@ wss.on("connection", (ws) => {
 
     if (awaitingPrivateUsername.has(clientId)) {
       if (!USERNAME_PATTERN.test(trimmed)) {
-        ws.send("Choose a private room username of 1–24 characters using only letters, numbers, underscores, or hyphens:");
+        ws.send("Choose a private username of 1–24 characters using only letters, numbers, underscores, or hyphens:");
         return;
       }
 
-      const roomCode = makeRoomCode();
-      rooms.set(roomCode, { members: new Set([clientId]), timer: null });
       awaitingPrivateUsername.delete(clientId);
-      clientNames.set(clientId, trimmed);
-      clientRooms.set(clientId, roomCode);
-      clientModes.set(clientId, "private-room");
-      resetRoomIdleTimer(roomCode);
-      ws.send(`\n\n${trimmed}: Private room created.\nRoom code: ${roomCode}\nShare this code with your friends.\n\n`);
+      awaitingPrivateAction.set(clientId, trimmed);
+      ws.send(`Username set to ${trimmed}. Type "create" to make a new private room or "join" to enter a friend's five-digit room code.`);
+      return;
+    }
+
+    if (awaitingPrivateAction.has(clientId)) {
+      const username = awaitingPrivateAction.get(clientId);
+      if (command === "create") {
+        createPrivateRoom(clientId, username);
+      } else if (command === "join") {
+        awaitingPrivateAction.delete(clientId);
+        awaitingPrivateRoomCode.set(clientId, username);
+        ws.send("Enter your friend's five-digit room code:");
+      } else {
+        ws.send('Type "create" to make a room or "join" to enter a friend\'s room:');
+      }
+      return;
+    }
+
+    if (awaitingPrivateRoomCode.has(clientId)) {
+      const username = awaitingPrivateRoomCode.get(clientId);
+      if (!ROOM_CODE_PATTERN.test(trimmed)) {
+        ws.send("Enter a five-digit room code:");
+        return;
+      }
+      joinPrivateRoom(clientId, username, trimmed);
       return;
     }
 
@@ -180,6 +246,10 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "public") {
+      leaveCurrentRoom(clientId);
+      awaitingPrivateUsername.delete(clientId);
+      awaitingPrivateAction.delete(clientId);
+      awaitingPrivateRoomCode.delete(clientId);
       const username = clientNames.get(clientId);
       if (username && usernameReservations.has(username.toLowerCase())) {
         clientModes.set(clientId, "public");
@@ -192,15 +262,22 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "private") {
+      leaveCurrentRoom(clientId);
+      awaitingUsername.delete(clientId);
+      awaitingPrivateAction.delete(clientId);
+      awaitingPrivateRoomCode.delete(clientId);
       clientModes.set(clientId, "private");
       awaitingPrivateUsername.add(clientId);
-      ws.send("Choose a username for your private room (1–24 letters, numbers, underscores, or hyphens):");
+      ws.send("Choose a private username (1–24 letters, numbers, underscores, or hyphens):");
       return;
     }
 
     if (command === "echo") {
+      leaveCurrentRoom(clientId);
       clientModes.set(clientId, "private");
       awaitingPrivateUsername.delete(clientId);
+      awaitingPrivateAction.delete(clientId);
+      awaitingPrivateRoomCode.delete(clientId);
       ws.send("Private echo mode enabled. Your text messages will only be echoed back to you.");
       return;
     }
@@ -262,12 +339,22 @@ wss.on("connection", (ws) => {
       rooms.get(roomCode).members.delete(clientId);
       resetRoomIdleTimer(roomCode);
     }
+    const username = clientNames.get(clientId);
+    if (username) {
+      const reservation = usernameReservations.get(username.toLowerCase());
+      if (reservation && reservation.clientId === clientId) {
+        if (reservation.timer) clearTimeout(reservation.timer);
+        usernameReservations.delete(username.toLowerCase());
+      }
+    }
     clients.delete(clientId);
     clientModes.delete(clientId);
     clientNames.delete(clientId);
     clientRooms.delete(clientId);
     awaitingUsername.delete(clientId);
     awaitingPrivateUsername.delete(clientId);
+    awaitingPrivateAction.delete(clientId);
+    awaitingPrivateRoomCode.delete(clientId);
     console.log("Client disconnected");
   });
 
@@ -296,9 +383,9 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("--------------------------------");
   console.log("Status: Online");
   console.log("Port:", PORT);
-  console.log("Welcome: public/private username flow enabled");
-  console.log("Private room codes: randomly generated five-digit codes");
-  console.log("Private rooms expire after one hour of inactivity");
+  console.log("Welcome: public/private room selection enabled");
+  console.log("Private rooms: randomly generated five-digit codes; create or join with a username");
+  console.log("Private room codes expire after one hour without activity");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
