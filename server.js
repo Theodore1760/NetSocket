@@ -174,7 +174,7 @@ wss.on("connection", (ws) => {
 
     const username = clientNames.get(clientId);
     if (clientModes.get(clientId) === "public" && username) {
-      broadcastPublicText(`${username}: ${message}`);
+      broadcastPublicText(`\n${username}: ${message}\n`);
       return;
     }
 
