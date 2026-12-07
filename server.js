@@ -3,7 +3,6 @@
 const http = require("http");
 const WebSocket = require("ws");
 const crypto = require("crypto");
-const { TextDecoder } = require("util");
 
 const PORT = process.env.PORT || 3000;
 const MAX_PAYLOAD = 10 * 1024 * 1024;
@@ -58,14 +57,6 @@ function sendPublicMessage(from, message) {
   }
 }
 
-function decodeText(data) {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(data);
-  } catch {
-    return null;
-  }
-}
-
 wss.on("connection", (ws) => {
   const clientId = crypto.randomUUID();
 
@@ -80,36 +71,27 @@ wss.on("connection", (ws) => {
   ws.on("message", (data, isBinary) => {
     totalMessages++;
 
-    // Preserve real binary payloads. Decode valid UTF-8 binary payloads as text
-    // so text-like payloads are echoed as text rather than appearing as [object Blob].
-    let message;
+    // Treat binary frames only as opaque bytes: do not decode, parse, or execute them.
+    // Echo the unchanged bytes only to the client that sent them.
     if (isBinary) {
-      message = decodeText(data);
-      if (message === null) {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data, { binary: true });
-        }
-        return;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(data, { binary: true });
       }
-    } else {
-      message = data.toString("utf8");
+      return;
     }
 
+    const message = data.toString("utf8");
     const command = message.trim().toLowerCase();
 
     if (command === "public") {
       clientModes.set(clientId, "public");
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send("Public mode enabled. Your messages will be broadcast to everyone. Type private to stop broadcasting.");
-      }
+      ws.send("Public mode enabled. Your messages will be broadcast to everyone. Type private to stop broadcasting.");
       return;
     }
 
     if (command === "private") {
       clientModes.set(clientId, "private");
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send("Private mode enabled. Your messages will only be echoed back to you.");
-      }
+      ws.send("Private mode enabled. Your messages will only be echoed back to you.");
       return;
     }
 
@@ -138,7 +120,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // Private mode is the default: echo the text only to its sender.
+    // Private mode is the default: echo text only to its sender.
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(message);
     }
@@ -184,8 +166,9 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Status: Online");
   console.log("Port:", PORT);
   console.log("Maximum message size: 10 MB");
-  console.log("Echo: Enabled");
-  console.log("Modes: Private by default; type public to broadcast");
+  console.log("Text echo: Enabled");
+  console.log("Binary: Echoed unchanged to sender; not decoded or executed");
+  console.log("Modes: Private by default; type public to broadcast text");
   console.log("Ping/Pong: Enabled");
   console.log("--------------------------------");
 });
