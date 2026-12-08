@@ -63,6 +63,10 @@ function broadcastPublicText(text) {
   }
 }
 
+function sendWelcome(ws) {
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "warning" for username information.\n\nType "leave" to leave public or private chat and return here.');
+}
+
 function makeRoomCode() {
   let code;
   do {
@@ -176,7 +180,6 @@ function releaseUsername(clientId) {
 
 function leaveChat(clientId) {
   const ws = clients.get(clientId);
-  const previousMode = clientModes.get(clientId);
 
   leaveCurrentRoom(clientId);
   awaitingUsername.delete(clientId);
@@ -187,13 +190,7 @@ function leaveChat(clientId) {
   clientModes.set(clientId, "private");
 
   if (ws && ws.readyState === WebSocket.OPEN) {
-    if (previousMode === "public") {
-      ws.send("\n\nYou left public chat.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
-    } else if (previousMode === "private-room") {
-      ws.send("\n\nYou left the private room.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
-    } else {
-      ws.send("\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
-    }
+    sendWelcome(ws);
   }
 }
 
@@ -205,7 +202,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "warning" for username information.');
+  sendWelcome(ws);
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
