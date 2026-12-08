@@ -64,7 +64,7 @@ function broadcastPublicText(text, excludedClientId = null) {
 }
 
 function sendWelcome(ws) {
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "warning" for username information.\n\nType "leave" to leave public or private chat and return here.');
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "info" for chat and username warnings.\n\nType "leave" to leave public or private chat and return here.');
 }
 
 function makeRoomCode() {
@@ -221,7 +221,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (command === "warning") {
+    if (command === "info") {
       ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nAttention: You will not receive a copy of messages you send. In public chat or a private room, only other users receive your message. If a message appears in your chat, it was sent by someone else.\n\nType \"leave\" to leave the section.\n\n");
       return;
     }
