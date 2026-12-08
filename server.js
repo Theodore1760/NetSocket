@@ -225,7 +225,7 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "warning") {
-      ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nType leave to leave chat.\n\n");
+      ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nType \"leave\" to leave this section.\n\n");
       return;
     }
 
