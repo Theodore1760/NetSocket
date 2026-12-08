@@ -55,9 +55,9 @@ function sendJSON(ws, data) {
   }
 }
 
-function broadcastPublicText(text) {
+function broadcastPublicText(text, excludedClientId = null) {
   for (const [clientId, client] of clients) {
-    if (client.readyState === WebSocket.OPEN && clientModes.get(clientId) === "public") {
+    if (clientId !== excludedClientId && client.readyState === WebSocket.OPEN && clientModes.get(clientId) === "public") {
       client.send(text);
     }
   }
@@ -350,6 +350,7 @@ wss.on("connection", (ws) => {
       const username = clientNames.get(clientId) || "Anonymous";
       const room = rooms.get(roomCode);
       for (const memberId of room.members) {
+        if (memberId === clientId) continue;
         const member = clients.get(memberId);
         if (member && member.readyState === WebSocket.OPEN) {
           member.send(`\n\n${username}: ${message}\n\n`);
@@ -360,7 +361,7 @@ wss.on("connection", (ws) => {
 
     const username = clientNames.get(clientId);
     if (clientModes.get(clientId) === "public" && username) {
-      broadcastPublicText(`\n\n${username}: ${message}\n\n`);
+      broadcastPublicText(`\n\n${username}: ${message}\n\n`, clientId);
       return;
     }
 
