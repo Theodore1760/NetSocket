@@ -188,11 +188,11 @@ function leaveChat(clientId) {
 
   if (ws && ws.readyState === WebSocket.OPEN) {
     if (previousMode === "public") {
-      ws.send("\n\nYou left public chat.\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
+      ws.send("\n\nYou left public chat.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
     } else if (previousMode === "private-room") {
-      ws.send("\n\nYou left the private room.\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
+      ws.send("\n\nYou left the private room.\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
     } else {
-      ws.send("\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\n");
+      ws.send("\n\nPrivate echo mode enabled. Your text messages will only be echoed back to you.\n\n");
     }
   }
 }
@@ -205,7 +205,7 @@ wss.on("connection", (ws) => {
   ws.isAlive = true;
 
   console.log("Client connected");
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "warnings" for username information.');
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "warning" for username information.');
 
   ws.on("message", (data, isBinary) => {
     totalMessages++;
@@ -224,7 +224,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (command === "warnings") {
+    if (command === "warning") {
       ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nType leave to leave chat.\n\n");
       return;
     }
@@ -286,7 +286,7 @@ wss.on("connection", (ws) => {
       clientModes.set(clientId, "public");
       awaitingUsername.delete(clientId);
       resetUsernameIdleTimer(username, clientId);
-      ws.send(`\n\nYou are now ${username}.\n\nPublic messages are sent as "${username}: message".\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\n`);
+      ws.send(`\n\nYou are now ${username}.\n\nPublic messages are sent as "${username}: message".\n\n`);
       broadcastPublicText(`\n\n[NetSocket] ${username} joined public chat.\n\n`);
       return;
     }
@@ -299,7 +299,7 @@ wss.on("connection", (ws) => {
       const username = clientNames.get(clientId);
       if (username && usernameReservations.has(username.toLowerCase())) {
         clientModes.set(clientId, "public");
-        ws.send(`\n\nPublic mode enabled as ${username}.\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\n`);
+        ws.send(`\n\nPublic mode enabled as ${username}.\n\n`);
       } else {
         awaitingUsername.add(clientId);
         ws.send("\n\nChoose a username for public chat.\n\nUse 1–24 letters, numbers, underscores, or hyphens:\n\n");
@@ -415,7 +415,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log("Port:", PORT);
   console.log("Welcome: public/private room selection enabled");
   console.log("Spacing: chat prompts use extra line breaks");
-  console.log("Leave warning: username is released and may be reused");
+  console.log("Leave command: public and private room users can return to private echo");
   console.log("Private rooms: randomly generated five-digit codes; create or join with a username");
   console.log("Private room codes expire after one hour without activity");
   console.log("Ping/Pong: Enabled");
