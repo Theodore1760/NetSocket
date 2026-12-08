@@ -222,7 +222,7 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "warning") {
-      ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nType \"leave\" to leave this section.\n\n");
+      ws.send("\n\nWarning: When you leave public or private chat, your username is released and may be reused by another person.\n\nAttention: You will not receive a copy of messages you send. In public chat or a private room, only other users receive your message. If a message appears in your chat, it was sent by someone else.\n\nType \"leave\" to leave the section.\n\n");
       return;
     }
 
