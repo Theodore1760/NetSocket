@@ -66,7 +66,7 @@ function broadcastPublicText(text, excludedClientId = null) {
 }
 
 function sendWelcome(ws) {
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "echo" if you want to echo messages to the server.\n\nType "ping" to check connection latency.\n\nType "info" it’s for making it easier and for warnings.');
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "echo" if you want to echo messages to the server.\n\nType "ping" to test the ping.\n\nType "info" it’s for making it easier and for warnings.');
 }
 
 function makeRoomCode() {
@@ -397,7 +397,7 @@ wss.on("connection", (ws) => {
       const elapsedMs = Number(process.hrtime.bigint() - pendingPing.startedAt) / 1e6;
       latencyPings.delete(clientId);
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(`\n\nPong! Latency: ${elapsedMs.toFixed(1)} ms.\n\n`);
+        ws.send(`\n\nPing! Latency: ${elapsedMs.toFixed(1)} ms.\n\n`);
       }
     }
   });
