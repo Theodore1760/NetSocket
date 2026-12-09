@@ -26,6 +26,7 @@ const awaitingPrivateUsername = new Set();
 const awaitingPrivateAction = new Map();
 const awaitingPrivateRoomCode = new Map();
 const echoEnabled = new Set();
+const latencyPings = new Map();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -65,7 +66,7 @@ function broadcastPublicText(text, excludedClientId = null) {
 }
 
 function sendWelcome(ws) {
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "echo" if you want to echo messages to the server.\n\nType "info" it’s for making it easier and for warnings.');
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "echo" if you want to echo messages to the server.\n\nType "ping" to check connection latency.\n\nType "info" it’s for making it easier and for warnings.');
 }
 
 function makeRoomCode() {
@@ -220,6 +221,13 @@ wss.on("connection", (ws) => {
 
     if (command === "leave") {
       leaveChat(clientId);
+      return;
+    }
+
+    if (command === "ping") {
+      const payload = Buffer.from(crypto.randomUUID());
+      latencyPings.set(clientId, { payload, startedAt: process.hrtime.bigint() });
+      ws.ping(payload);
       return;
     }
 
@@ -382,8 +390,16 @@ wss.on("connection", (ws) => {
     sendWelcome(ws);
   });
 
-  ws.on("pong", () => {
+  ws.on("pong", (data) => {
     ws.isAlive = true;
+    const pendingPing = latencyPings.get(clientId);
+    if (pendingPing && data.equals(pendingPing.payload)) {
+      const elapsedMs = Number(process.hrtime.bigint() - pendingPing.startedAt) / 1e6;
+      latencyPings.delete(clientId);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(`\n\nPong! Latency: ${elapsedMs.toFixed(1)} ms.\n\n`);
+      }
+    }
   });
 
   ws.on("close", () => {
@@ -398,6 +414,7 @@ wss.on("connection", (ws) => {
     awaitingPrivateAction.delete(clientId);
     awaitingPrivateRoomCode.delete(clientId);
     echoEnabled.delete(clientId);
+    latencyPings.delete(clientId);
     console.log("Client disconnected");
   });
 
