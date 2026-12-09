@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
   }
 
   res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-  res.end("NETSOCKET \n\n\n\nStatus: ONLINE \nWeb Socket: PASS \nReal Communication: PASS \nEcho: PASS  ");
+  res.end("NETSOCKET - SERVER \n\nStatus: ONLINE \nWeb Socket: PASS \nReal Communication: PASS \nEcho: PASS  ");
 });
   const wss = new WebSocket.Server({
   server,
