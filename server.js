@@ -125,7 +125,7 @@ function joinPrivateRoom(clientId, username, roomCode) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   if (!room) {
     awaitingPrivateRoomCode.set(clientId, username);
-    ws.send("\n\nThat room code has expired or does not exist.\n\nEnter a different five-digit room code:\n\n");
+    ws.send("\n\nInvalid Room code, please double check your friends Room Code.\n\nEnter a different five-digit room code:\n\n");
     return;
   }
 
