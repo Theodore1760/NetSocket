@@ -234,7 +234,7 @@ wss.on("connection", (ws) => {
 
       awaitingPrivateUsername.delete(clientId);
       awaitingPrivateAction.set(clientId, trimmed);
-      ws.send(`\n\nUsername set to ${trimmed}.\n\nType "create" to make a new private room.\n\nType "join" to enter a friend's five-digit room code.\n\nType "leave" to return to private echo.\n\n`);
+      ws.send(`\n\nUsername set to ${trimmed}.\n\nType "create" to make a new private room.\n\nType "join" to enter a friend's five-digit room code.\n\nType "echo" to echo messages back to yourself.\n\nType "leave" to return to the welcome screen.\n\n`);
       return;
     }
 
@@ -246,8 +246,11 @@ wss.on("connection", (ws) => {
         awaitingPrivateAction.delete(clientId);
         awaitingPrivateRoomCode.set(clientId, username);
         ws.send("\n\nEnter your friend's five-digit room code:\n\n");
+      } else if (command === "echo") {
+        awaitingPrivateAction.delete(clientId);
+        ws.send("\n\nEcho mode enabled. Messages will be sent back to you.\n\nType \"leave\" to turn off echo and return to the welcome screen.\n\n");
       } else {
-        ws.send("\n\nType \"create\" to make a room.\n\nType \"join\" to enter a friend's room.\n\nType \"leave\" to return to private echo:\n\n");
+        ws.send("\n\nType \"create\" to make a room.\n\nType \"join\" to enter a friend's room.\n\nType \"echo\" to echo messages back to yourself.\n\nType \"leave\" to return to the welcome screen:\n\n");
       }
       return;
     }
