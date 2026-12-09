@@ -25,6 +25,7 @@ const awaitingUsername = new Set();
 const awaitingPrivateUsername = new Set();
 const awaitingPrivateAction = new Map();
 const awaitingPrivateRoomCode = new Map();
+const echoEnabled = new Set();
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -64,7 +65,7 @@ function broadcastPublicText(text, excludedClientId = null) {
 }
 
 function sendWelcome(ws) {
-  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "info" it’s for making it easier and for warnings.');
+  ws.send('WELCOME TO NETSOCKET — THE OFFICIAL WEBSOCKET.\n\nType "public" to chat online.\n\nType "private" to chat with your friends.\n\nType "echo" if you want to echo messages to the server.\n\nType "info" it’s for making it easier and for warnings.');
 }
 
 function makeRoomCode() {
@@ -186,6 +187,7 @@ function leaveChat(clientId) {
   awaitingPrivateUsername.delete(clientId);
   awaitingPrivateAction.delete(clientId);
   awaitingPrivateRoomCode.delete(clientId);
+  echoEnabled.delete(clientId);
   releaseUsername(clientId);
   clientModes.set(clientId, "private");
 
@@ -248,6 +250,7 @@ wss.on("connection", (ws) => {
         ws.send("\n\nEnter your friend's five-digit room code:\n\n");
       } else if (command === "echo") {
         awaitingPrivateAction.delete(clientId);
+        echoEnabled.add(clientId);
         ws.send("\n\nEcho mode enabled. Messages will be sent back to you.\n\nType \"leave\" to turn off echo and return to the welcome screen.\n\n");
       } else {
         ws.send("\n\nType \"create\" to make a room.\n\nType \"join\" to enter a friend's room.\n\nType \"echo\" to echo messages back to yourself.\n\nType \"leave\" to return to the welcome screen:\n\n");
@@ -292,6 +295,7 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "public") {
+      echoEnabled.delete(clientId);
       leaveCurrentRoom(clientId);
       awaitingPrivateUsername.delete(clientId);
       awaitingPrivateAction.delete(clientId);
@@ -308,6 +312,7 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "private") {
+      echoEnabled.delete(clientId);
       leaveCurrentRoom(clientId);
       awaitingUsername.delete(clientId);
       awaitingPrivateAction.delete(clientId);
@@ -319,7 +324,8 @@ wss.on("connection", (ws) => {
     }
 
     if (command === "echo") {
-      leaveChat(clientId);
+      echoEnabled.add(clientId);
+      ws.send("\n\nEcho mode enabled. Messages will be sent back to you.\n\nType \"leave\" to turn off echo and return to the welcome screen.\n\n");
       return;
     }
 
@@ -347,6 +353,11 @@ wss.on("connection", (ws) => {
       return;
     }
 
+    if (echoEnabled.has(clientId)) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(`\n\n${message}\n\n`);
+      return;
+    }
+
     const roomCode = clientRooms.get(clientId);
     if (clientModes.get(clientId) === "private-room" && roomCode && rooms.has(roomCode)) {
       resetRoomIdleTimer(roomCode);
@@ -368,7 +379,7 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    if (ws.readyState === WebSocket.OPEN) ws.send(`\n\n${message}\n\n`);
+    sendWelcome(ws);
   });
 
   ws.on("pong", () => {
@@ -386,6 +397,7 @@ wss.on("connection", (ws) => {
     awaitingPrivateUsername.delete(clientId);
     awaitingPrivateAction.delete(clientId);
     awaitingPrivateRoomCode.delete(clientId);
+    echoEnabled.delete(clientId);
     console.log("Client disconnected");
   });
 
